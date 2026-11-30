@@ -1,4 +1,4 @@
-"""Tests for report status filtering (unpaid/overdue/balance) and history year filtering."""
+"""Tests for report filters, history filtering, and daily collection summaries."""
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -192,6 +192,133 @@ class ReportStatusFilterTests(TestCase):
         rows2 = list(wb2.active.iter_rows(min_row=2, values_only=True))
         self.assertEqual(len(rows2), 1)
         self.assertEqual(rows2[0][1], 'Carla Partial')
+
+
+class DailyCollectionSummaryTests(TestCase):
+    def setUp(self):
+        SystemSetting.objects.create(
+            municipality_name='Dumingag',
+            market_name='Dumingag Public Market',
+            office_name='Office',
+            receipt_prefix='DMPM',
+            default_due_day=5,
+        )
+        self.admin = User.objects.create_user(
+            username='dailyadmin', password='Password!123',
+            first_name='Daily', last_name='Admin',
+        )
+        UserProfile.objects.create(user=self.admin, role='admin')
+        self.client.force_login(self.admin)
+
+        section = MarketSection.objects.create(name='Dry Goods')
+        stall_type = StallType.objects.create(name='Regular')
+        tenant = Tenant.objects.create(
+            tenant_id='T-DAILY',
+            first_name='Daily',
+            last_name='Tenant',
+            full_name='Daily Tenant',
+            barangay='Poblacion',
+            contact_number='09000000222',
+        )
+        stall = Stall.objects.create(
+            stall_number='DG-DAILY',
+            section=section,
+            stall_type=stall_type,
+            monthly_rate=Decimal('1000.00'),
+            status='Occupied',
+        )
+        contract = RentalContract.objects.create(
+            tenant=tenant,
+            stall=stall,
+            monthly_rent=Decimal('1000.00'),
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 12, 31),
+            status='Active',
+        )
+        self.billing = Billing.objects.create(
+            tenant=tenant,
+            stall=stall,
+            contract=contract,
+            billing_month=3,
+            billing_year=2026,
+            rental_amount=Decimal('1000.00'),
+            total_due=Decimal('1000.00'),
+            balance=Decimal('1000.00'),
+            due_date=date(2026, 3, 5),
+            status='Unpaid',
+        )
+
+    def _create_payment(self, receipt_number, payment_date, amount, status='Paid'):
+        amount = Decimal(amount)
+        return Payment.objects.create(
+            receipt_number=receipt_number,
+            tenant=self.billing.tenant,
+            stall=self.billing.stall,
+            billing=self.billing,
+            billing_month=payment_date.month,
+            billing_year=payment_date.year,
+            rental_amount=amount,
+            total_amount_due=amount,
+            amount_paid=amount,
+            payment_date=payment_date,
+            payment_method='Cash',
+            collected_by=self.admin,
+            status=status,
+        )
+
+    def test_average_daily_collection_uses_distinct_positive_collection_days(self):
+        self._create_payment('DAILY-001', date(2026, 3, 2), '1000.00')
+        self._create_payment('DAILY-002', date(2026, 3, 2), '500.00', status='Partial')
+        self._create_payment('DAILY-003', date(2026, 3, 10), '1500.00')
+        self._create_payment('DAILY-ZERO', date(2026, 3, 5), '0.00')
+        self._create_payment('DAILY-VOID', date(2026, 3, 3), '9000.00', status='Void')
+        self._create_payment('DAILY-BEFORE', date(2026, 2, 28), '200.00')
+        self._create_payment('DAILY-AFTER', date(2026, 4, 1), '300.00')
+
+        resp = self.client.get(reverse('report_daily'), {
+            'date_from': '2026-03-01',
+            'date_to': '2026-03-31',
+        })
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['total_collected'], Decimal('3000.00'))
+        self.assertEqual(resp.context['total_count'], 4)
+        self.assertEqual(resp.context['collection_days'], 2)
+        self.assertEqual(resp.context['average_daily_collection'], Decimal('1500.00'))
+        self.assertContains(resp, 'Average Daily Collection')
+        self.assertContains(resp, '&#8369;1,500.00')
+        self.assertContains(resp, 'Across 2 days with collections')
+        self.assertNotContains(resp, 'Average per Transaction')
+
+    def test_average_daily_collection_is_zero_without_positive_collections(self):
+        self._create_payment('DAILY-ZERO', date(2026, 3, 5), '0.00')
+        self._create_payment('DAILY-VOID', date(2026, 3, 6), '1000.00', status='Void')
+        self._create_payment('DAILY-CANCELLED', date(2026, 3, 7), '1000.00', status='Cancelled')
+
+        resp = self.client.get(reverse('report_daily'), {
+            'date_from': '2026-03-01',
+            'date_to': '2026-03-31',
+        })
+
+        self.assertEqual(resp.context['total_collected'], Decimal('0.00'))
+        self.assertEqual(resp.context['collection_days'], 0)
+        self.assertEqual(resp.context['average_daily_collection'], Decimal('0.00'))
+        self.assertContains(resp, '&#8369;0.00')
+        self.assertContains(resp, 'Across 0 days with collections')
+
+    def test_average_daily_collection_rounds_to_two_decimal_places(self):
+        self._create_payment('DAILY-001', date(2026, 3, 1), '100.00')
+        self._create_payment('DAILY-002', date(2026, 3, 2), '100.00')
+        self._create_payment('DAILY-003', date(2026, 3, 3), '101.00')
+
+        resp = self.client.get(reverse('report_daily'), {
+            'date_from': '2026-03-01',
+            'date_to': '2026-03-31',
+        })
+
+        self.assertEqual(resp.context['collection_days'], 3)
+        self.assertEqual(resp.context['average_daily_collection'], Decimal('100.33'))
+        self.assertContains(resp, '&#8369;100.33')
 
 
 class HistoryYearFilterTests(TestCase):

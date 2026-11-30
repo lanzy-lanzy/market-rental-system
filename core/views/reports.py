@@ -173,8 +173,22 @@ def report_daily(request):
     paginator = Paginator(payments, 50)
     page_obj = paginator.get_page(request.GET.get('page'))
 
-    total_collected = payments.aggregate(total=Sum('amount_paid'))['total'] or 0
-    total_count = payments.count()
+    summary = payments.aggregate(
+        total=Sum('amount_paid'),
+        total_count=Count('id'),
+        collection_days=Count(
+            'payment_date',
+            distinct=True,
+            filter=Q(amount_paid__gt=0),
+        ),
+    )
+    total_collected = summary['total'] or Decimal('0.00')
+    total_count = summary['total_count']
+    collection_days = summary['collection_days']
+    average_daily_collection = (
+        (total_collected / collection_days).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if collection_days else Decimal('0.00')
+    )
 
     context = {
         'page_obj': page_obj,
@@ -182,6 +196,8 @@ def report_daily(request):
         'date_to': date_to,
         'total_collected': total_collected,
         'total_count': total_count,
+        'collection_days': collection_days,
+        'average_daily_collection': average_daily_collection,
         'report_type': 'Daily Collection Report',
     }
     return render(request, 'reports/daily.html', context)

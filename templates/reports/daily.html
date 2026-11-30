@@ -38,9 +38,9 @@
     <p class="stat-meta">Receipts issued</p>
   </div>
   <div class="stat-card">
-    <p class="stat-label">Average per Transaction</p>
-    <p class="stat-value text-emerald-700">&#8369;{% if total_count %}{{ total_collected|floatformat:2|intcomma }}{% else %}0.00{% endif %}</p>
-    <p class="stat-meta">Mean collection value</p>
+    <p class="stat-label">Average Daily Collection</p>
+    <p class="stat-value text-emerald-700">&#8369;{{ average_daily_collection|floatformat:2|intcomma }}</p>
+    <p class="stat-meta">Across {{ collection_days }} day{{ collection_days|pluralize }} with collections</p>
   </div>
 </div>
 
