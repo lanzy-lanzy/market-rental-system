@@ -365,6 +365,7 @@ def record_payment(*, tenant, billing, amount, payment_date, payment_method='Cas
     """
     from core.models import Payment
 
+    refresh_tenant_accounts(tenant, today=payment_date)
     amount = Decimal(str(amount)).quantize(Decimal('0.01'))
     locked = Billing.objects.select_for_update().get(pk=billing.pk)
     pre_balance = Decimal(locked.balance or 0)
@@ -667,3 +668,11 @@ def sync_tenant_billing_ledger(tenant):
             elif credit > 0:
                 TenantLedger.objects.create(payment=payment, balance=0, **values)
     return recalc_tenant_ledger(tenant)
+
+
+@transaction.atomic
+def refresh_tenant_accounts(tenant, today=None):
+    """Refresh after bill creation and before collection; bypass the daily sweep cache."""
+    sync_tenant_billing_ledger(tenant)
+    apply_overdue_penalties(today=today, tenant=tenant)
+    return sync_tenant_billing_ledger(tenant)

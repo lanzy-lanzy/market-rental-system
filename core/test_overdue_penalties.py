@@ -129,3 +129,36 @@ class OverduePenaltyTests(TestCase):
         billing.refresh_from_db()
         self.assertEqual(billing.balance, Decimal('0'))
         self.assertEqual(billing.penalty_amount, Decimal('4'))
+
+    def test_newly_backfilled_bill_refreshes_even_after_daily_sweep(self):
+        from core.helpers import refresh_tenant_accounts
+        cache.clear()
+        maybe_apply_overdue_penalties(today=date(2026, 12, 1))
+        billing = self._billing(date(2026, 1, 5))
+        billing.penalty_amount = Decimal('2')
+        billing.total_due = billing.balance = Decimal('102')
+        billing.save()
+        refresh_tenant_accounts(self.tenant, today=date(2026, 12, 1))
+        billing.refresh_from_db()
+        self.assertEqual(billing.penalty_amount, Decimal('22'))
+        self.assertEqual(billing.balance, Decimal('122'))
+        self.assertEqual(billing.status, 'Overdue')
+        refresh_tenant_accounts(self.tenant, today=date(2026, 12, 1))
+        billing.refresh_from_db()
+        self.assertEqual(billing.balance, Decimal('122'))
+
+    def test_collecting_full_balance_includes_all_monthly_penalties(self):
+        from core.helpers import refresh_tenant_accounts, record_payment
+        from django.db import transaction
+        billing = self._billing(date(2026, 1, 5))
+        refresh_tenant_accounts(self.tenant, today=date(2026, 3, 11))
+        billing.refresh_from_db()
+        self.assertEqual(billing.balance, Decimal('106'))
+        with transaction.atomic():
+            payment = record_payment(tenant=self.tenant, billing=billing,
+                amount=billing.balance, payment_date=date(2026, 3, 11))
+        billing.refresh_from_db()
+        self.assertEqual(payment.amount_paid, Decimal('106'))
+        self.assertEqual(payment.penalty_amount, Decimal('6'))
+        self.assertEqual(billing.balance, Decimal('0'))
+        self.assertEqual(TenantLedger.objects.get(payment=payment).credit, Decimal('106'))

@@ -38,6 +38,8 @@
       </div>
     </div>
 
+    <p class="mt-3 text-xs text-ink-soft">Rent ₱{{ billing.rental_amount|floatformat:2|intcomma }} + accumulated penalties ₱{{ billing.penalty_amount|floatformat:2|intcomma }} = bill ₱{{ billing.total_due|floatformat:2|intcomma }}. Less payments ₱{{ billing.amount_paid|floatformat:2|intcomma }}: <strong>collect ₱{{ billing.balance|floatformat:2|intcomma }}</strong>. Penalties are included in this collection amount.</p>
+
     <form hx-post="{% url 'billing_collect' billing.id %}" hx-target="#modal-content" hx-swap="innerHTML" class="mt-5 space-y-4">
       {% csrf_token %}
       {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors.0 }}</div>{% endif %}

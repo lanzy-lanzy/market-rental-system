@@ -19,7 +19,7 @@ from core.forms import BillingForm, QuickCollectForm
 from core.helpers import (
     ensure_current_month_billings, ensure_initial_billing, render_to_pdf_response,
     record_payment, maybe_apply_overdue_penalties, receipt_print_url,
-    generate_receipt_number,
+    generate_receipt_number, refresh_tenant_accounts,
 )
 
 
@@ -75,7 +75,7 @@ def billing_list(request):
     if get_user_role(request.user) == 'tenant':
         tenants_to_sync = tenants_to_sync.filter(user=request.user)
     for tenant in tenants_to_sync:
-        sync_tenant_billing_ledger(tenant)
+        refresh_tenant_accounts(tenant)
 
     billings = Billing.objects.select_related(
         'tenant', 'stall', 'contract'
@@ -426,6 +426,8 @@ def billing_collect(request, pk):
     Collector only enters Amount and confirms Paid. System handles Payment + Ledger + Billing update.
     """
     billing = get_object_or_404(Billing.objects.select_related('tenant', 'stall', 'stall__section', 'contract'), pk=pk)
+    refresh_tenant_accounts(billing.tenant)
+    billing.refresh_from_db()
     # Already paid? Show info
     if billing.status == 'Paid' and billing.balance == 0:
         if is_htmx(request):
@@ -539,7 +541,7 @@ def billing_tenant_collect(request, tenant_pk):
     except Exception:
         pass
 
-    maybe_apply_overdue_penalties()
+    refresh_tenant_accounts(tenant)
     billings = list(_tenant_outstanding_qs(tenant))
     outstanding = [b for b in billings if b.balance and b.balance > 0 and b.status != 'Paid']
     today = date.today()
