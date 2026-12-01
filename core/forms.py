@@ -573,16 +573,25 @@ class PaymentForm(forms.ModelForm):
         # Auto total_amount_due if billing present
         if billing and not cleaned.get('total_amount_due'):
             cleaned['total_amount_due'] = billing.total_due
-        # Overpayment guard: amount_paid cannot exceed balance
-        amount_paid = cleaned.get('amount_paid') or 0
-        if billing:
-            # balance is what remains before this payment
-            remaining = billing.balance
-            # If editing, add back current payment if it was valid
-            if self.instance and self.instance.pk and self.instance.status in ['Paid', 'Partial']:
-                remaining += float(self.instance.amount_paid)
-            if float(amount_paid) > float(remaining) + 0.01:
-                raise forms.ValidationError(f'Amount paid ({amount_paid}) exceeds outstanding balance ({remaining:.2f}) for this billing period.')
+        amount_paid = cleaned.get('amount_paid')
+        if billing and amount_paid is not None and cleaned.get('status') not in ('Void', 'Cancelled'):
+            from core.helpers import refresh_tenant_accounts, validate_penalty_full_payment
+            refresh_tenant_accounts(billing.tenant, today=cleaned.get('payment_date'))
+            billing.refresh_from_db()
+            remaining = Decimal(billing.balance)
+            if self.instance.pk and self.instance.billing_id == billing.pk and self.instance.status in ('Paid', 'Partial'):
+                remaining += Decimal(self.instance.amount_paid)
+            if amount_paid > remaining:
+                self.add_error('amount_paid', f'Amount exceeds outstanding balance ₱{remaining:.2f}.')
+            try:
+                validate_penalty_full_payment(billing, amount_paid, remaining=remaining)
+            except ValidationError as error:
+                self.add_error('amount_paid', error)
+            if billing.penalty_amount > 0:
+                cleaned['status'] = 'Paid'
+            cleaned['rental_amount'] = billing.rental_amount
+            cleaned['penalty_amount'] = billing.penalty_amount
+            cleaned['total_amount_due'] = billing.total_due
         return cleaned
 
 
@@ -825,7 +834,8 @@ class QuickCollectForm(forms.Form):
     """
     Simplified collector workflow: the amount alone decides the outcome.
     Amount >= outstanding balance settles the bill as Paid, anything less is
-    recorded as a Partial payment — there is no manual status override.
+    recorded as Partial only when the bill has no penalty. Penalized bills
+    require full settlement; there is no manual status override.
     """
     amount_paid = forms.DecimalField(
         max_digits=10, decimal_places=2,
@@ -852,6 +862,9 @@ class QuickCollectForm(forms.Form):
     def __init__(self, *args, billing=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.billing = billing
+        if billing and billing.penalty_amount > 0:
+            self.fields['amount_paid'].widget.attrs.update({'readonly': True, 'min': str(billing.balance), 'max': str(billing.balance)})
+            self.fields['amount_paid'].help_text = 'Full remaining rent plus penalties is required.'
         if billing and not self.is_bound:
             # Default amount to outstanding balance
             self.fields['amount_paid'].initial = billing.balance if billing.balance > 0 else billing.total_due
@@ -863,7 +876,9 @@ class QuickCollectForm(forms.Form):
         if self.billing:
             if amt is None or amt <= 0:
                 raise forms.ValidationError('Amount must be greater than 0.')
-            # Allow overpay slightly? Clamp to balance + small tolerance
+            from core.helpers import validate_penalty_full_payment
+            validate_penalty_full_payment(self.billing, amt)
+            # Reject amounts greater than the remaining bill.
             if amt > self.billing.balance + Decimal('0.01'):
-                raise forms.ValidationError(f'Amount exceeds outstanding balance ₱{self.billing.balance:.2f}. For overpayment use partial then full.')
+                raise forms.ValidationError(f'Amount exceeds outstanding balance ₱{self.billing.balance:.2f}. Collect only the remaining balance.')
         return amt

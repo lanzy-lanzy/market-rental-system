@@ -14,7 +14,7 @@ The penalty does not compound: a percentage is based on rent, not rent plus earl
 
 For a bill due January 5 with five grace days, the first penalty applies January 11, the second February 11, and the third March 11. Short-month anniversaries use the last valid day of the month.
 
-Partial payments reduce the remaining balance but do not change the monthly penalty amount. Fully settled bills stop accruing penalties. Prior balances and penalties remain attached to their original bills and are included once in carry-forward summaries; tenants can choose which months to settle.
+Partial payments are accepted only on bills without penalties. Once a bill carries a penalty, its full remaining rent plus accumulated penalties must be paid together. Existing historical partial payments remain credited; the remaining penalized balance must be settled in full. Fully settled bills stop accruing penalties. Prior balances and penalties remain attached to their original bills and are included once in carry-forward summaries; tenants can choose which months to settle.
 
 The accrual service catches up missed periods when it runs, posting only the difference between the target accumulated penalty and penalties already charged. Repeated runs for the same period do not duplicate charges. Accrual uses an atomic transaction and billing row locks, and each increase is posted to the tenant ledger and audit log.
 

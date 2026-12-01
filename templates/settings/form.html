@@ -67,7 +67,7 @@
             {% if form.penalty_type.errors %}<p class="field-error">{{ form.penalty_type.errors.0 }}</p>{% endif %}
           </div>
           <div>
-            <label class="field-label" for="{{ form.penalty_value.id_for_label }}">Penalty Value</label>
+            <label id="penalty-value-label" class="field-label" for="{{ form.penalty_value.id_for_label }}">Penalty Value ({% if form.penalty_type.value == "percentage" %}%{% else %}₱{% endif %})</label>
             <div class="mt-2">{{ form.penalty_value }}</div>
             {% if form.penalty_value.errors %}<p class="field-error">{{ form.penalty_value.errors.0 }}</p>{% endif %}
           </div>
@@ -109,4 +109,16 @@
     </form>
   </div>
 </div>
+<script>
+(function () {
+  const type = document.getElementById('{{ form.penalty_type.id_for_label|escapejs }}');
+  const label = document.getElementById('penalty-value-label');
+  if (!type || !label) return;
+  function updatePenaltyLabel() {
+    label.textContent = type.value === 'percentage' ? 'Penalty Value (%)' : 'Penalty Value (₱)';
+  }
+  type.addEventListener('change', updatePenaltyLabel);
+  updatePenaltyLabel();
+})();
+</script>
 {% endblock %}

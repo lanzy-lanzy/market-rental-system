@@ -196,11 +196,14 @@ class Command(BaseCommand):
     help = 'Seed the database with sample data for the Public Market Rental System'
 
     def add_arguments(self, parser):
+        parser.add_argument('--five-overdue', action='store_true',
+                            help='Seed six months with five overdue unpaid months for TEN-004.')
         parser.add_argument(
             '--reset', action='store_true',
             help='Flush every table first, then seed a fresh dataset.')
 
     def handle(self, *args, **options):
+        self.five_overdue = options.get('five_overdue', False)
         self._validate_choice_fields()
         if options['reset']:
             call_command('flush', interactive=False)
@@ -215,7 +218,8 @@ class Command(BaseCommand):
             return
 
         today = date.today()
-        months = [self._shift_month(today, -back) for back in range(MONTHS_BACK - 1, -1, -1)]
+        month_count = 6 if self.five_overdue else MONTHS_BACK
+        months = [self._shift_month(today, -back) for back in range(month_count - 1, -1, -1)]
 
         self._create_system_settings()
         users = self._create_users()
@@ -364,6 +368,8 @@ class Command(BaseCommand):
             tenant, stall = tenants[tenant_id], stalls[stall_number]
             contract = RentalContract.objects.filter(tenant=tenant, stall=stall, status=status).first()
             if contract is None:
+                if self.five_overdue and status == 'Active':
+                    start_offset = -5  # No hidden earlier bills when opening collection.
                 start = self._shift_month(today, start_offset)
                 contract = RentalContract.objects.create(
                     tenant=tenant, stall=stall, start_date=start,
@@ -442,6 +448,9 @@ class Command(BaseCommand):
         payments = []
         for contract in contracts.values():
             plan = PAYMENT_PLANS.get(contract.tenant.tenant_id)
+            if self.five_overdue and plan is not None:
+                plan = (['none'] * len(months) if contract.tenant.tenant_id == 'TEN-004'
+                        else ['paid'] * (len(months) - len(plan)) + plan)
             if plan is None or contract.status == 'Pending':
                 continue
             for month_start, action in zip(months, plan):
@@ -455,6 +464,8 @@ class Command(BaseCommand):
                 if billing is None or billing.balance <= 0 or billing.payments.exists():
                     continue
                 balance = Decimal(billing.balance)
+                if action == 'partial' and billing.penalty_amount > 0:
+                    action = 'paid'  # Penalized bills require full settlement.
                 amount = (balance if action == 'paid'
                           else (balance * Decimal('0.60')).quantize(Decimal('0.01')))
                 due_date = safe_due_date(billing.billing_year, billing.billing_month, contract.due_day)

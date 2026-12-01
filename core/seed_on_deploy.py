@@ -98,7 +98,7 @@ def ensure_seeded_on_deploy(*, force_check=False, argv=None):
             call_command("seed_users", verbosity=0)
             seeded = True
         if needs_data:
-            call_command("seed_data", verbosity=0)
+            call_command("seed_data", five_overdue=True, verbosity=0)
             seeded = True
     except (OperationalError, ProgrammingError) as exc:
         logger.warning("Auto-seed skipped due to database state: %s", exc)

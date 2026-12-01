@@ -370,6 +370,8 @@ def record_payment(*, tenant, billing, amount, payment_date, payment_method='Cas
     locked = Billing.objects.select_for_update().get(pk=billing.pk)
     pre_balance = Decimal(locked.balance or 0)
 
+    validate_penalty_full_payment(locked, amount)
+
     payment = None
     for attempt in range(5):
         try:
@@ -673,6 +675,33 @@ def sync_tenant_billing_ledger(tenant):
 @transaction.atomic
 def refresh_tenant_accounts(tenant, today=None):
     """Refresh after bill creation and before collection; bypass the daily sweep cache."""
+    if isinstance(today, str):
+        today = date.fromisoformat(today)
     sync_tenant_billing_ledger(tenant)
     apply_overdue_penalties(today=today, tenant=tenant)
     return sync_tenant_billing_ledger(tenant)
+
+
+def describe_billing_penalty(billing, settings=None):
+    """Explain the posted amount at the configured monthly rate without charging."""
+    settings = settings or SystemSetting.objects.first()
+    rule = billing.contract.penalty_settings.filter(is_active=True).first() or settings
+    if rule is None:
+        return {'rate': '', 'monthly_amount': Decimal('0.00'), 'charges': None}
+    value = Decimal(rule.penalty_value)
+    rate = f'{value.normalize():f}%' if rule.penalty_type == 'percentage' else f'₱{value:.2f}'
+    monthly_amount = (Decimal(billing.contract.monthly_rent) * value / 100
+                      if rule.penalty_type == 'percentage' else value).quantize(Decimal('0.01'))
+    posted = Decimal(billing.penalty_amount or 0)
+    charges = int(posted / monthly_amount) if monthly_amount > 0 and posted > 0 and posted % monthly_amount == 0 else None
+    return {'rate': rate, 'monthly_amount': monthly_amount, 'charges': charges}
+
+
+def validate_penalty_full_payment(billing, amount, remaining=None):
+    """A bill carrying penalties must be settled in full, including remaining rent."""
+    required = Decimal(billing.balance if remaining is None else remaining)
+    if Decimal(billing.penalty_amount or 0) > 0 and Decimal(amount) < required:
+        raise ValidationError(
+            f'This bill has a penalty. Full payment of ₱{required:.2f} is required '
+            '(remaining rent plus penalties). Partial payments are not accepted.'
+        )

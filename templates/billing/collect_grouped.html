@@ -88,7 +88,7 @@
           <div>
             <p class="section-title">Step 1 — Review</p>
             <h3 class="mt-1 text-sm font-extrabold text-ink">Month-by-month breakdown</h3>
-            <p class="text-xs text-ink-muted">Unpaid previous months, including penalties, remain payable alongside current rent. Select current rent, overdue months, or both. Only selected months are charged; other balances remain unpaid. Use Arrears-First cash entry for a partial payment toward the oldest balance.</p>
+            <p class="text-xs text-ink-muted">Unpaid previous months, including penalties, remain payable alongside current rent. Select current rent, overdue months, or both. Only selected months are charged; other balances remain unpaid. Bills with penalties require full remaining rent plus penalties. Partial payments are allowed only for bills without penalties.</p>
           </div>
           <div class="flex items-center gap-2">
             <button type="button" id="select-all" class="btn btn-ghost btn-sm">Select all outstanding</button>
@@ -120,7 +120,7 @@
             <tr>
               <td class="text-center">
                 {% if billing.balance > 0 and billing.status != 'Paid' %}
-                <input type="checkbox" name="billing_ids" value="{{ billing.id }}" data-balance="{{ billing.balance|floatformat:2 }}" data-period="{{ billing.billing_month|stringformat:'02d' }}/{{ billing.billing_year }}" data-stall="{{ billing.stall.stall_number }}" class="row-select h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--brand-700)]">
+                <input type="checkbox" name="billing_ids" value="{{ billing.id }}" data-balance="{{ billing.balance|floatformat:2 }}" data-penalty="{{ billing.penalty_amount|floatformat:2 }}" data-period="{{ billing.billing_month|stringformat:'02d' }}/{{ billing.billing_year }}" data-stall="{{ billing.stall.stall_number }}" class="row-select h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--brand-700)]">
                 {% else %}
                 <span class="inline-flex h-4 w-4 items-center justify-center rounded bg-[var(--brand-tint-strong)] brand-text"><svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></span>
                 {% endif %}
@@ -277,6 +277,7 @@
       const tendered = parseFloat(fifoInput ? fifoInput.value : '') || 0;
       let remaining = Math.round(tendered * 100) / 100;
       let totalApplied = 0;
+      let penaltyBlocked = false;
       const items = [];
 
       checkboxes.forEach(cb => {
@@ -285,11 +286,13 @@
         if (bal <= 0) return;
         const apply = Math.min(remaining, bal);
         const isFull = Math.abs(apply - bal) < 0.005;
+        if (!isFull && parseFloat(cb.dataset.penalty) > 0) penaltyBlocked = true;
         items.push({
           period: cb.dataset.period,
           stall: cb.dataset.stall,
           apply: apply,
           leftover: Math.max(0, Math.round((bal - apply) * 100) / 100),
+          fullRequired: !isFull && parseFloat(cb.dataset.penalty) > 0,
           isFull: isFull
         });
         totalApplied = Math.round((totalApplied + apply) * 100) / 100;
@@ -302,20 +305,20 @@
           '<li class="flex items-center justify-between gap-2">' +
             '<span><strong>' + it.period + '</strong> (' + it.stall + ') — ' +
             '<span class="inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ' +
-            (it.isFull ? 'bg-emerald-100 text-emerald-800">Full' : 'bg-amber-100 text-amber-800">Partial') +
+            (it.fullRequired ? 'bg-red-100 text-red-700">Full payment required' : it.isFull ? 'bg-emerald-100 text-emerald-800">Full' : 'bg-amber-100 text-amber-800">Partial') +
             '</span></span>' +
             '<span class="tabular-nums font-bold text-ink">' + peso(it.apply) +
             (it.isFull ? '' : ' <span class="font-normal text-ink-muted">(bal ' + peso(it.leftover) + ')</span>') +
             '</span>' +
           '</li>'
-        ).join('');
+        ).join('') + (penaltyBlocked ? '<li class="text-red-600 font-bold">Full payment is required for bills with penalties. Increase the amount or choose months to settle in full.</li>' : '');
       }
       if (fifoPreview) fifoPreview.classList.toggle('hidden', tendered <= 0 || items.length === 0);
       if (fifoAppliedTotal) fifoAppliedTotal.textContent = peso(totalApplied);
       if (fifoSummaryApplied) fifoSummaryApplied.textContent = peso(totalApplied);
       if (fifoChangeWrap) fifoChangeWrap.classList.toggle('hidden', change <= 0);
       if (fifoChangeDue) fifoChangeDue.textContent = peso(change);
-      if (submitBtn && activeMode() === 'fifo') submitBtn.disabled = tendered <= 0 || items.length === 0;
+      if (submitBtn && activeMode() === 'fifo') submitBtn.disabled = tendered <= 0 || items.length === 0 || penaltyBlocked;
     }
 
     function refresh() {
@@ -331,7 +334,7 @@
       if (fifoSummary) fifoSummary.classList.toggle('hidden', mode !== 'fifo');
       if (helperText) {
         helperText.textContent = mode === 'fifo'
-          ? 'Cash tendered is allocated strictly oldest unpaid/overdue month first, settling older months in full and applying any remainder as a partial payment.'
+          ? 'Cash tendered is allocated strictly oldest unpaid/overdue month first, settling older months in full and applying any remainder as a partial payment only to bills without penalties. Bills with penalties must be settled in full.'
           : 'Each selected month is paid in full at its current balance under one consolidated official receipt.';
       }
       if (submitLabel) submitLabel.textContent = mode === 'fifo' ? 'Apply Cash (FIFO)' : 'Collect Selected';

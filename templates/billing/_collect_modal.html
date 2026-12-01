@@ -40,6 +40,7 @@
 
     <p class="mt-3 text-xs text-ink-soft">Rent ₱{{ billing.rental_amount|floatformat:2|intcomma }} + accumulated penalties ₱{{ billing.penalty_amount|floatformat:2|intcomma }} = bill ₱{{ billing.total_due|floatformat:2|intcomma }}. Less payments ₱{{ billing.amount_paid|floatformat:2|intcomma }}: <strong>collect ₱{{ billing.balance|floatformat:2|intcomma }}</strong>. Penalties are included in this collection amount.</p>
 
+    {% if billing.penalty_amount > 0 %}<p class="alert alert-warning mt-3">This bill has penalties. Pay the full remaining rent plus penalties: <strong>₱{{ billing.balance|floatformat:2|intcomma }}</strong>. Partial payment is not accepted.</p>{% endif %}
     <form hx-post="{% url 'billing_collect' billing.id %}" hx-target="#modal-content" hx-swap="innerHTML" class="mt-5 space-y-4">
       {% csrf_token %}
       {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors.0 }}</div>{% endif %}
@@ -58,6 +59,7 @@
         <!-- Auto-detected settlement state, driven purely by the entered amount -->
         <div id="collect-outcome"
              data-balance="{{ billing.balance|floatformat:2 }}"
+             data-full-required="{% if billing.penalty_amount > 0 %}true{% else %}false{% endif %}"
              data-amount-input="{{ form.amount_paid.id_for_label }}"
              class="mt-2 rounded-xl border border-emerald-900/10 bg-white/60 px-3 py-2 text-xs font-bold text-ink-muted"></div>
       </div>
@@ -110,6 +112,10 @@
           cls = 'border-emerald-300/40 bg-emerald-50 text-emerald-800';
           label = 'Full payment';
           note = 'Billing will be marked <span class="font-extrabold">Paid</span>.';
+        } else if (box.dataset.fullRequired === 'true') {
+          cls = 'border-red-300 bg-red-50 text-red-700';
+          label = 'Full payment required';
+          note = 'Pay ' + peso(balance) + ' including penalties. Partial payment is not accepted.';
         } else {
           cls = 'border-gold-400/60 bg-gold-50 text-gold-800';
           label = 'Partial payment';

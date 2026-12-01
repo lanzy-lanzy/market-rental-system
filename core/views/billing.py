@@ -1,3 +1,4 @@
+import calendar
 from core.ledger_statement import billing_arrears_summary
 from collections import OrderedDict
 from decimal import Decimal
@@ -110,9 +111,9 @@ def billing_list(request):
             Q(contract__id__icontains=search_query)
         )
 
-    # Order so grouping is stable and each tenant's months read oldest→newest.
+    # Keep tenant groups stable and show the newest bill first within each group.
     billings = billings.order_by(
-        'tenant__full_name', 'billing_year', 'billing_month', 'created_at', 'id'
+        'tenant__full_name', '-billing_year', '-billing_month', '-created_at', '-id'
     )
 
     totals = billings.aggregate(
@@ -127,7 +128,11 @@ def billing_list(request):
     # Collapse to one visual group per tenant so a tenant with N outstanding
     # months appears as a single card in the list instead of N rows.
     groups: "OrderedDict[int, dict]" = OrderedDict()
+    penalty_defaults = SystemSetting.objects.first()
+    from core.helpers import describe_billing_penalty
     for b in billings:
+        b.month_label = f'{calendar.month_name[b.billing_month]} {b.billing_year}'
+        b.penalty_display = describe_billing_penalty(b, settings=penalty_defaults)
         key = b.tenant_id
         g = groups.get(key)
         if g is None:
@@ -592,6 +597,20 @@ def billing_tenant_collect(request, tenant_pk):
                 .exclude(status='Paid')
                 .order_by('billing_year', 'billing_month', 'id')
             )
+            # Validate the complete allocation before creating any receipts.
+            from core.helpers import validate_penalty_full_payment
+            from django.core.exceptions import ValidationError
+            cash_to_check = amount_tendered
+            for bill in ordered:
+                if cash_to_check <= 0:
+                    break
+                allocation = min(cash_to_check, Decimal(bill.balance))
+                try:
+                    validate_penalty_full_payment(bill, allocation)
+                except ValidationError as error:
+                    messages.error(request, f'{bill.billing_month:02d}/{bill.billing_year}: {error.messages[0]} No payments were recorded. Choose months to settle in full.')
+                    return redirect('billing_tenant_collect', tenant_pk=tenant.pk)
+                cash_to_check -= allocation
             remaining_cash = amount_tendered
             for billing in ordered:
                 if remaining_cash <= 0:
