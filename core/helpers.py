@@ -129,7 +129,7 @@ def safe_due_date(year, month, due_day):
     return date(int(year), int(month), safe_day)
 
 
-def compute_penalty_for_contract(contract, billing_month, billing_year, due_date):
+def compute_penalty_for_contract(contract, billing_month, billing_year, due_date, today=None):
     settings = SystemSetting.objects.first()
     if not settings:
         return Decimal('0.00')
@@ -142,7 +142,7 @@ def compute_penalty_for_contract(contract, billing_month, billing_year, due_date
         p_type = settings.penalty_type
         p_value = settings.penalty_value
         grace = settings.grace_period
-    today = date.today()
+    today = today or date.today()
     if today <= due_date + timedelta(days=grace or 0):
         return Decimal('0.00')
     if p_type == 'fixed':
@@ -420,14 +420,12 @@ def record_payment(*, tenant, billing, amount, payment_date, payment_method='Cas
     return payment
 
 
-def apply_overdue_penalties(today=None):
-    """Mark past-due billings Overdue and accrue the one-time late penalty.
+@transaction.atomic
+def apply_overdue_penalties(today=None, tenant=None):
+    """Accrue a non-compounding penalty for each overdue month still unpaid.
 
-    Idempotent: a penalty is only added while ``penalty_amount`` is still zero,
-    so repeated runs never double-charge. Includes billings already flagged
-    ``Overdue`` (e.g. seeded directly) so a missed penalty is still applied.
-    Uses Decimal and the shared ``recalc_tenant_ledger`` so it stays consistent
-    with ``record_payment``. Returns ``(overdue_marked, penalties_applied)``.
+    Only the increase over the already posted penalty is charged. Row locks
+    and an atomic transaction prevent duplicate accrual by concurrent sweeps.
     """
     from django.contrib.auth.models import User
     from core.models import Tenant, AuditLog
@@ -435,9 +433,12 @@ def apply_overdue_penalties(today=None):
     settings = SystemSetting.objects.first()
     default_grace = settings.grace_period if settings else 5
 
-    billings = Billing.objects.filter(
+    billings = Billing.objects.select_for_update().filter(
         status__in=['Unpaid', 'Partial', 'Overdue']
     ).select_related('contract', 'tenant', 'stall')
+
+    if tenant is not None:
+        billings = billings.filter(tenant=tenant)
 
     overdue_marked = 0
     penalties_applied = 0
@@ -454,35 +455,42 @@ def apply_overdue_penalties(today=None):
             continue
 
         fields = []
-        # Accrue a one-time penalty if none has been applied yet.
-        if Decimal(billing.penalty_amount or 0) == 0:
-            penalty = Decimal(str(compute_penalty_for_contract(
-                billing.contract, billing.billing_month, billing.billing_year, billing.due_date
-            ) or 0)).quantize(Decimal('0.01'))
-            if penalty > 0:
-                billing.penalty_amount = penalty
-                billing.total_due = (
-                    Decimal(billing.rental_amount) + penalty - Decimal(billing.discount or 0)
-                ).quantize(Decimal('0.01'))
-                billing.balance = billing.total_due - Decimal(billing.amount_paid)
-                fields += ['penalty_amount', 'total_due', 'balance']
-                TenantLedger.objects.create(
-                    tenant=billing.tenant,
-                    billing=billing,
-                    transaction_date=today,
-                    description=f'Overdue penalty for {billing.billing_month:02d}/{billing.billing_year} - {billing.stall.stall_number}',
-                    debit=penalty,
-                    credit=Decimal('0.00'),
-                    balance=Decimal('0.00'),
-                )
-                affected_tenants.add(billing.tenant_id)
-                penalties_applied += 1
-                AuditLog.objects.create(
-                    user=User.objects.filter(is_superuser=True).first(),
-                    action='AUTO_PENALTY',
-                    module='Billing',
-                    description=f'Auto-applied penalty {penalty} to billing {billing.id} for {billing.tenant.full_name} {billing.stall.stall_number} {billing.billing_month}/{billing.billing_year}',
-                )
+        # One charge immediately after grace, then after each monthly anniversary.
+        if Decimal(billing.balance) <= 0:
+            continue
+        months = (today.year - effective_due.year) * 12 + today.month - effective_due.month
+        anniversary = safe_due_date(today.year, today.month, effective_due.day)
+        periods = months + (1 if today > anniversary else 0)
+        base_penalty = compute_penalty_for_contract(
+            billing.contract, billing.billing_month, billing.billing_year,
+            billing.due_date, today=today,
+        )
+        target_penalty = (base_penalty * periods).quantize(Decimal('0.01'))
+        penalty = max(target_penalty - Decimal(billing.penalty_amount or 0), Decimal('0.00'))
+        if penalty > 0:
+            billing.penalty_amount = Decimal(billing.penalty_amount or 0) + penalty
+            billing.total_due = (
+                Decimal(billing.rental_amount) + billing.penalty_amount - Decimal(billing.discount or 0)
+            ).quantize(Decimal('0.01'))
+            billing.balance = billing.total_due - Decimal(billing.amount_paid)
+            fields += ['penalty_amount', 'total_due', 'balance']
+            TenantLedger.objects.create(
+                tenant=billing.tenant,
+                billing=billing,
+                transaction_date=today,
+                description=f'Overdue penalty for {billing.billing_month:02d}/{billing.billing_year} - {billing.stall.stall_number}',
+                debit=penalty,
+                credit=Decimal('0.00'),
+                balance=Decimal('0.00'),
+            )
+            affected_tenants.add(billing.tenant_id)
+            penalties_applied += 1
+            AuditLog.objects.create(
+                user=User.objects.filter(is_superuser=True).first(),
+                action='AUTO_PENALTY',
+                module='Billing',
+                description=f'Auto-applied penalty {penalty} to billing {billing.id} for {billing.tenant.full_name} {billing.stall.stall_number} {billing.billing_month}/{billing.billing_year}',
+            )
 
         # Resolve status from the (possibly updated) balance.
         new_status = 'Paid' if Decimal(billing.balance) <= 0 else 'Overdue'

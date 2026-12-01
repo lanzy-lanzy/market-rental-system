@@ -75,8 +75,8 @@ class OverduePenaltyTests(TestCase):
 
     def test_seeded_overdue_still_gets_penalty(self):
         # A billing flagged Overdue directly (e.g. by seed data) but never penalized.
-        billing = self._billing(date.today() - timedelta(days=40), status='Overdue')
-        overdue, penalized = apply_overdue_penalties()
+        billing = self._billing(date(2026, 1, 5), status='Overdue')
+        overdue, penalized = apply_overdue_penalties(today=date(2026, 1, 11))
         billing.refresh_from_db()
         self.assertEqual(penalized, 1)
         self.assertEqual(overdue, 0)              # already Overdue, not newly marked
@@ -93,3 +93,39 @@ class OverduePenaltyTests(TestCase):
         second.refresh_from_db()
         self.assertEqual(second.status, 'Unpaid')
         self.assertEqual(second.penalty_amount, Decimal('0.00'))
+
+    def test_monthly_penalty_example_and_repeat_runs(self):
+        billing = self._billing(date(2026, 1, 5))
+        billing.rental_amount = Decimal('1500')
+        billing.total_due = billing.balance = Decimal('1500')
+        billing.save()
+        self.contract.monthly_rent = Decimal('1500')
+        self.contract.save()
+        for day, expected in [(date(2026, 1, 11), '1530'),
+                              (date(2026, 2, 10), '1530'),
+                              (date(2026, 2, 11), '1560'),
+                              (date(2026, 3, 11), '1590')]:
+            apply_overdue_penalties(today=day)
+            billing.refresh_from_db()
+            self.assertEqual(billing.balance, Decimal(expected))
+            self.assertEqual(apply_overdue_penalties(today=day), (0, 0))
+        self.assertEqual(billing.penalty_amount, Decimal('90'))
+
+    def test_partial_balance_accrues_and_fully_paid_stops(self):
+        billing = self._billing(date(2026, 1, 5))
+        billing.amount_paid = Decimal('40')
+        billing.balance = Decimal('60')
+        billing.status = 'Partial'
+        billing.save()
+        apply_overdue_penalties(today=date(2026, 2, 11))
+        billing.refresh_from_db()
+        self.assertEqual(billing.penalty_amount, Decimal('4'))
+        self.assertEqual(billing.balance, Decimal('64'))
+        billing.amount_paid = billing.total_due
+        billing.balance = Decimal('0')
+        billing.status = 'Paid'
+        billing.save()
+        apply_overdue_penalties(today=date(2026, 5, 11))
+        billing.refresh_from_db()
+        self.assertEqual(billing.balance, Decimal('0'))
+        self.assertEqual(billing.penalty_amount, Decimal('4'))

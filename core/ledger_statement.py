@@ -121,7 +121,7 @@ def billing_arrears_summary(billing):
 
 def ensure_ledger_current_month(tenant):
     """Create only this tenant's eligible current-month bills, idempotently."""
-    from core.helpers import get_or_create_billing
+    from core.helpers import get_or_create_billing, apply_overdue_penalties
     today = timezone.localdate()
     period = (today.year, today.month)
     for contract in tenant.contracts.filter(status='Active').select_related('tenant', 'stall'):
@@ -130,3 +130,4 @@ def ensure_ledger_current_month(tenant):
         if contract.end_date and (contract.end_date.year, contract.end_date.month) < period:
             continue
         get_or_create_billing(contract, today.month, today.year)
+    apply_overdue_penalties(today=today, tenant=tenant)
