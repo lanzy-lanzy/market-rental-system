@@ -135,6 +135,8 @@ def billing_list(request):
                 'tenant': b.tenant,
                 'stalls': [],
                 'billings': [],
+                'total_rent': Decimal('0.00'),
+                'total_penalty': Decimal('0.00'),
                 'total_due': Decimal('0.00'),
                 'total_paid': Decimal('0.00'),
                 'total_balance': Decimal('0.00'),
@@ -144,6 +146,8 @@ def billing_list(request):
             }
             groups[key] = g
         g['billings'].append(b)
+        g['total_rent'] += Decimal(str(b.rental_amount))
+        g['total_penalty'] += Decimal(str(b.penalty_amount))
         g['total_due'] += Decimal(str(b.total_due))
         g['total_paid'] += Decimal(str(b.amount_paid))
         g['total_balance'] += Decimal(str(b.balance))

@@ -86,24 +86,21 @@
           </a>
         </div>
       </header>
+      <div class="px-5 py-3 text-xs text-ink-soft" style="border-top:1px solid var(--border-subtle, #e2e8f0);">
+        <strong>How to read the bill:</strong> Rent + accumulated late penalties = Total Bill. Total Bill − Paid = Balance.
+        Each overdue month adds another late penalty to its original bill until it is settled. Earlier penalties are included in the amount shown, not added again.
+      </div>
       <!-- Chronological month strip: each row is one billing under this tenant -->
       <div class="overflow-x-auto">
-        <table class="table min-w-[900px] table-fixed">
-          <colgroup>
-            <col class="w-[110px]">
-            <col class="w-[110px]">
-            <col class="w-[135px]">
-            <col class="w-[135px]">
-            <col class="w-[135px]">
-            <col class="w-[130px]">
-            <col class="w-[120px]">
-            <col class="w-[160px]">
-          </colgroup>
+        <table class="table min-w-[1100px]">
+
           <thead>
             <tr>
               <th>Month</th>
               <th>Stall</th>
-              <th class="text-right">Due</th>
+              <th class="text-right">Rent</th>
+              <th class="text-right">Late Penalties</th>
+              <th class="text-right">Total Bill</th>
               <th class="text-right">Paid</th>
               <th class="text-right">Balance</th>
               <th>Due Date</th>
@@ -118,6 +115,11 @@
                 <span class="badge badge-gold tabular-nums">{{ billing.billing_month|stringformat:"02d" }}/{{ billing.billing_year }}</span>
               </td>
               <td class="whitespace-nowrap"><span class="badge badge-muted mono">{{ billing.stall.stall_number }}</span></td>
+              <td class="whitespace-nowrap text-sm num">₱{{ billing.rental_amount|floatformat:2|intcomma }}</td>
+              <td class="text-right text-sm">
+                <strong class="{% if billing.penalty_amount > 0 %}text-red-600{% else %}text-ink-muted{% endif %}">₱{{ billing.penalty_amount|floatformat:2|intcomma }}</strong>
+                <p class="text-[10px] text-ink-muted">{% if billing.penalty_amount > 0 %}Accumulated for this bill{% else %}No penalty charged{% endif %}</p>
+              </td>
               <td class="whitespace-nowrap text-sm font-semibold text-ink num">₱{{ billing.total_due|floatformat:2|intcomma }}</td>
               <td class="whitespace-nowrap text-sm font-semibold text-emerald-700 num">₱{{ billing.amount_paid|floatformat:2|intcomma }}</td>
               <td class="whitespace-nowrap text-sm font-extrabold num {% if billing.balance > 0 %}text-red-600{% else %}text-emerald-700{% endif %}">₱{{ billing.balance|floatformat:2|intcomma }}</td>
@@ -142,6 +144,8 @@
           <tfoot>
             <tr>
               <td colspan="2">Subtotal • {{ group.tenant.full_name }}</td>
+              <td class="num">₱{{ group.total_rent|floatformat:2|intcomma }}</td>
+              <td class="num">₱{{ group.total_penalty|floatformat:2|intcomma }}</td>
               <td class="num">₱{{ group.total_due|floatformat:2|intcomma }}</td>
               <td class="num text-emerald-700">₱{{ group.total_paid|floatformat:2|intcomma }}</td>
               <td class="num {% if group.total_balance > 0 %}text-red-700{% else %}text-emerald-700{% endif %}">₱{{ group.total_balance|floatformat:2|intcomma }}</td>

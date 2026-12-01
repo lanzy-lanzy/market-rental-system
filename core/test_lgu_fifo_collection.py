@@ -60,7 +60,7 @@ class LguFifoCollectionTests(BillingFixtureMixin, TestCase):
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'Monthly Rent')
-        self.assertContains(resp, 'Penalty / Surcharge')
+        self.assertContains(resp, 'Late Penalties So Far')
         self.assertContains(resp, 'Arrears-First (FIFO) Cash')
         self.assertContains(resp, reverse('billing_tenant_soa', args=[self.tenant.pk]))
         self.assertContains(resp, f"{reverse('notice_add')}?tenant={self.tenant.pk}")
