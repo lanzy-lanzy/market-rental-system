@@ -48,6 +48,7 @@
       </div>
     </div>
 
+{% include 'ledger/_carry_forward.html' %}
 <p class="my-4 text-xs text-gray-600">{{ paid_bills }} paid bill(s) · {{ unpaid_bills }} bill(s) with an unpaid balance. One row per month and stall, newest month first. Remaining = total due minus payments applied.{% if unapplied_amount > 0 %} Excess receipts: &#8369;{{ unapplied_amount|floatformat:2|intcomma }} (not applied to other bills).{% endif %}</p>
     {% include 'ledger/_monthly_table.html' with collection_rows=entries %}
 

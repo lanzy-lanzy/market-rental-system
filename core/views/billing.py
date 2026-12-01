@@ -1,3 +1,4 @@
+from core.ledger_statement import billing_arrears_summary
 from collections import OrderedDict
 from decimal import Decimal
 
@@ -325,6 +326,7 @@ def billing_view(request, pk):
     payments = Payment.objects.filter(billing=billing).order_by('-payment_date', '-created_at', '-id')
     context = {
         'billing': billing,
+        **billing_arrears_summary(billing),
         'payments': payments,
     }
     return render(request, 'billing/view.html', context)
@@ -531,6 +533,7 @@ def billing_tenant_collect(request, tenant_pk):
     except Exception:
         pass
 
+    maybe_apply_overdue_penalties()
     billings = list(_tenant_outstanding_qs(tenant))
     outstanding = [b for b in billings if b.balance and b.balance > 0 and b.status != 'Paid']
     today = date.today()
@@ -805,6 +808,7 @@ def billing_view_print(request, pk):
     from core.models import SystemSetting
     context = {
         'billing': billing,
+        **billing_arrears_summary(billing),
         'payments': payments,
         'system_settings': SystemSetting.objects.first(),
         'user': request.user,
@@ -823,6 +827,7 @@ def billing_view_export_pdf(request, pk):
     from core.models import SystemSetting
     context = {
         'billing': billing,
+        **billing_arrears_summary(billing),
         'payments': payments,
         'system_settings': SystemSetting.objects.first(),
         'user': request.user,

@@ -46,6 +46,7 @@
         <div><p class="paper-label">Balance</p><p class="font-bold {% if billing.balance > 0 %}text-red-700{% else %}text-emerald-700{% endif %}">₱{{ billing.balance|floatformat:2|intcomma }}</p><p class="text-xs">{{ billing.status }}</p></div>
       </div>
     </div>
+    {% include 'billing/_arrears_summary.html' %}
     <div class="mt-6">
       <h3 class="paper-title text-xs font-bold uppercase tracking-wider mb-2">Payments ({{ payments|length }})</h3>
       <table class="paper-table w-full border-collapse text-xs">

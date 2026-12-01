@@ -6,7 +6,7 @@ from django.db.models import Q
 
 from core.models import Tenant, SystemSetting
 from core.helpers import render_to_pdf_response
-from core.ledger_statement import tenant_statement
+from core.ledger_statement import tenant_statement, ensure_ledger_current_month
 
 
 def is_htmx(request):
@@ -65,6 +65,7 @@ def ledger_view(request, pk):
     if role == 'tenant' and tenant.user != request.user:
         messages.error(request, 'You can only view your own ledger.')
         return redirect('ledger_list')
+    ensure_ledger_current_month(tenant)
     statement = tenant_statement(tenant)
     page_obj = Paginator(statement['entries'], 20).get_page(request.GET.get('page'))
 
@@ -84,6 +85,7 @@ def ledger_print(request, pk):
     if role == 'tenant' and tenant.user != request.user:
         messages.error(request, 'You can only print your own ledger.')
         return redirect('ledger_list')
+    ensure_ledger_current_month(tenant)
     statement = tenant_statement(tenant)
 
     context = {
@@ -102,6 +104,7 @@ def ledger_view_export_pdf(request, pk):
     if role == 'tenant' and tenant.user != request.user:
         messages.error(request, 'You can only print your own ledger.')
         return redirect('ledger_list')
+    ensure_ledger_current_month(tenant)
     statement = tenant_statement(tenant)
 
     context = {

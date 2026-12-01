@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -50,7 +51,8 @@ class LedgerStatementTests(BillingFixtureMixin, TestCase):
         self.assertEqual(statement['total_credits'], 100)
         self.assertEqual(statement['unapplied_amount'], 50)
 
-    def test_screen_print_and_pdf_share_totals_and_bill_balances(self):
+    @patch('core.ledger_statement.timezone.localdate', return_value=date(2026, 1, 20))
+    def test_screen_print_and_pdf_share_totals_and_bill_balances(self, mock_today):
         self.pay('100')
         self.collector.is_superuser = True
         self.collector.save()
@@ -86,3 +88,41 @@ class LedgerStatementTests(BillingFixtureMixin, TestCase):
         self.assertEqual(statement['entries'], [])
         self.assertEqual(statement['running_balance'], Decimal('0'))
         self.assertEqual(statement['paid_bills'], 0)
+
+    def test_arrears_summary_includes_prior_balance_once(self):
+        from core.ledger_statement import billing_arrears_summary
+        from core.models import Billing
+        self.pay('40')
+        current = Billing.objects.create(
+            tenant=self.tenant, stall=self.stall, contract=self.contract,
+            billing_month=2, billing_year=2026, rental_amount=100,
+            penalty_amount=0, total_due=100, amount_paid=0, balance=100,
+            due_date=self.billing.due_date, status='Unpaid',
+        )
+        summary = billing_arrears_summary(current)
+        self.assertEqual(summary['arrears_balance'], Decimal('60'))
+        self.assertEqual(summary['current_month_balance'], Decimal('100'))
+        self.assertEqual(summary['combined_balance'], Decimal('160'))
+        self.assertEqual(len(summary['arrears_entries']), 1)
+        current.refresh_from_db()
+        self.assertEqual(current.total_due, Decimal('100'))
+        self.pay('60')
+        self.assertEqual(billing_arrears_summary(current)['combined_balance'], Decimal('100'))
+
+    @patch('core.ledger_statement.timezone.localdate', return_value=date(2026, 2, 1))
+    def test_current_month_is_created_and_arrears_carried_once(self, mock_today):
+        from core.ledger_statement import ensure_ledger_current_month
+        self.pay('40')
+        ensure_ledger_current_month(self.tenant)
+        ensure_ledger_current_month(self.tenant)
+        statement = tenant_statement(self.tenant)
+        self.assertEqual(len(statement['entries']), 2)
+        self.assertEqual(statement['current_month_label'], 'February 2026')
+        self.assertEqual(statement['current_month_balance'], Decimal('100'))
+        self.assertEqual(statement['carried_balance'], Decimal('60'))
+        self.assertEqual(statement['payable_balance'], Decimal('160'))
+        self.assertEqual(statement['running_balance'], Decimal('160'))
+        self.pay('60')
+        statement = tenant_statement(self.tenant)
+        self.assertEqual(statement['carried_balance'], Decimal('0'))
+        self.assertEqual(statement['payable_balance'], Decimal('100'))

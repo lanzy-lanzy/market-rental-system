@@ -1,0 +1,12 @@
+{% load humanize %}
+<section class="panel paper-block my-4 p-4" style="border:1px solid #d1d5db; padding:16px; margin:16px 0;">
+  <h3 class="font-bold">Monthly Bill and Unpaid Previous Months</h3>
+  <p>This month remaining: <strong>&#8369;{{ current_month_balance|floatformat:2|intcomma }}</strong></p>
+  <p>Previous months remaining (including penalties): <strong>&#8369;{{ arrears_balance|floatformat:2|intcomma }}</strong></p>
+  <p>Total remaining for this stall: <strong>&#8369;{{ combined_balance|floatformat:2|intcomma }}</strong></p>
+  {% if arrears_entries %}
+  <ul>{% for entry in arrears_entries %}<li>{{ entry.month_name }} {{ entry.billing.billing_year }}: &#8369;{{ entry.balance|floatformat:2|intcomma }}</li>{% endfor %}</ul>
+  {% endif %}
+  <p class="mt-2 text-xs">Previous balances stay on their original months and are included above once. Choose the current month, previous months, or both when collecting payment.</p>
+  {% if user_role != 'tenant' %}<a href="{% url 'billing_tenant_collect' billing.tenant_id %}" class="no-print btn btn-primary mt-2">Choose Months to Pay</a>{% endif %}
+</section>

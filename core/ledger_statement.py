@@ -1,3 +1,4 @@
+import calendar
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -52,6 +53,7 @@ def tenant_statement(tenant):
         entry_remarks = payment_remarks or contract_remarks
         entries.append(SimpleNamespace(
             billing=bill,
+            month_name=calendar.month_name[bill.billing_month],
             payments=receipts[bill.pk],
             paid=applied[bill.pk],
             balance=bill.balance,
@@ -81,8 +83,17 @@ def tenant_statement(tenant):
         contract_remark if not getattr(tenant, 'notes', '').strip() and not latest_payment_remark else '',
     ])
 
+    current_period = (today.year, today.month)
+    current_balance = sum((e.balance for e in entries
+                           if (e.billing.billing_year, e.billing.billing_month) == current_period), ZERO)
+    carried_balance = sum((e.balance for e in entries
+                           if (e.billing.billing_year, e.billing.billing_month) < current_period), ZERO)
     return {
         'entries': entries,
+        'current_month_label': f'{calendar.month_name[today.month]} {today.year}',
+        'current_month_balance': current_balance,
+        'carried_balance': carried_balance,
+        'payable_balance': current_balance + carried_balance,
         'total_debits': total_due, 'total_credits': total_paid,
         'running_balance': total_due - total_paid,
         'unapplied_amount': excess,
@@ -91,3 +102,31 @@ def tenant_statement(tenant):
         'account_status': account_status,
         'account_remarks': account_remarks,
     }
+
+
+def billing_arrears_summary(billing):
+    """Show prior unpaid months alongside a bill without posting the debt twice."""
+    statement = tenant_statement(billing.tenant)
+    period = (billing.billing_year, billing.billing_month)
+    arrears = [entry for entry in statement['entries']
+               if entry.billing.stall_id == billing.stall_id
+               and (entry.billing.billing_year, entry.billing.billing_month) < period
+               and entry.balance > ZERO]
+    current = next((entry.balance for entry in statement['entries']
+                    if entry.billing.pk == billing.pk), ZERO)
+    carried = sum((entry.balance for entry in arrears), ZERO)
+    return {'arrears_entries': arrears, 'arrears_balance': carried,
+            'current_month_balance': current, 'combined_balance': current + carried}
+
+
+def ensure_ledger_current_month(tenant):
+    """Create only this tenant's eligible current-month bills, idempotently."""
+    from core.helpers import get_or_create_billing
+    today = timezone.localdate()
+    period = (today.year, today.month)
+    for contract in tenant.contracts.filter(status='Active').select_related('tenant', 'stall'):
+        if (contract.start_date.year, contract.start_date.month) > period:
+            continue
+        if contract.end_date and (contract.end_date.year, contract.end_date.month) < period:
+            continue
+        get_or_create_billing(contract, today.month, today.year)
