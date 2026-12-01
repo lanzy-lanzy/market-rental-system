@@ -22,9 +22,11 @@ def tenant_statement(tenant):
     """Build a statement from charges and valid receipts, never cached ledger balances.
 
     Charges include the bill's current penalties. Receipts are applied only to
-    their own bill; excess cash cannot settle another bill. No financial
-    records are changed when viewing or printing a statement.
+    their own bill; excess cash cannot settle another bill. Stored billing and ledger
+    postings are reconciled before building the statement.
     """
+    from core.helpers import sync_tenant_billing_ledger
+    sync_tenant_billing_ledger(tenant)
     bills = list(Billing.objects.filter(tenant=tenant).select_related('stall', 'contract'))
     payments = list(Payment.objects.filter(
         billing__tenant=tenant, status__in=['Paid', 'Partial']
@@ -44,8 +46,6 @@ def tenant_statement(tenant):
     today = timezone.localdate()
     for bill in bills:
         bill.balance = max(bill.total_due - applied[bill.pk], ZERO)
-        bill.status = ('Paid' if bill.balance == ZERO else 'Partial' if applied[bill.pk] > ZERO
-                       else 'Overdue' if bill.due_date < today else 'Unpaid')
     entries = []
     for bill in sorted(bills, key=lambda b: (b.billing_year, b.billing_month, b.stall.stall_number), reverse=True):
         payment_remarks = _unique_remarks(p.remarks for p in receipts[bill.pk])
@@ -121,7 +121,7 @@ def billing_arrears_summary(billing):
 
 def ensure_ledger_current_month(tenant):
     """Create only this tenant's eligible current-month bills, idempotently."""
-    from core.helpers import get_or_create_billing, apply_overdue_penalties
+    from core.helpers import get_or_create_billing, apply_overdue_penalties, sync_tenant_billing_ledger
     today = timezone.localdate()
     period = (today.year, today.month)
     for contract in tenant.contracts.filter(status='Active').select_related('tenant', 'stall'):
@@ -130,4 +130,5 @@ def ensure_ledger_current_month(tenant):
         if contract.end_date and (contract.end_date.year, contract.end_date.month) < period:
             continue
         get_or_create_billing(contract, today.month, today.year)
+    sync_tenant_billing_ledger(tenant)
     apply_overdue_penalties(today=today, tenant=tenant)

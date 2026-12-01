@@ -70,6 +70,13 @@ def billing_list(request):
     except Exception:
         pass
 
+    from core.helpers import sync_tenant_billing_ledger
+    tenants_to_sync = Tenant.objects.filter(billings__isnull=False).distinct()
+    if get_user_role(request.user) == 'tenant':
+        tenants_to_sync = tenants_to_sync.filter(user=request.user)
+    for tenant in tenants_to_sync:
+        sync_tenant_billing_ledger(tenant)
+
     billings = Billing.objects.select_related(
         'tenant', 'stall', 'contract'
     ).all()
@@ -323,6 +330,9 @@ def billing_view(request, pk):
     if get_user_role(request.user) == 'tenant' and billing.tenant.user != request.user:
         messages.error(request, 'You can only view your own billing.')
         return redirect('dashboard')
+    from core.ledger_statement import ensure_ledger_current_month
+    ensure_ledger_current_month(billing.tenant)
+    billing.refresh_from_db()
     payments = Payment.objects.filter(billing=billing).order_by('-payment_date', '-created_at', '-id')
     context = {
         'billing': billing,
@@ -371,23 +381,15 @@ def billing_add_modal(request):
 
 
 @management_required
+@transaction.atomic
 def billing_edit_modal(request, pk):
     billing = get_object_or_404(Billing, pk=pk)
     if request.method == 'POST':
         form = BillingForm(request.POST, instance=billing)
         if form.is_valid():
             billing = form.save()
-            # Update corresponding ledger debit and recompute chain
-            try:
-                ledger = TenantLedger.objects.filter(billing=billing, debit__gt=0).order_by('transaction_date').first()
-                if ledger:
-                    ledger.debit = billing.total_due
-                    ledger.save(update_fields=['debit'])
-                # Recompute running balances for this tenant
-                from core.helpers import recalc_tenant_ledger
-                recalc_tenant_ledger(billing.tenant)
-            except Exception:
-                pass
+            from core.helpers import sync_tenant_billing_ledger
+            sync_tenant_billing_ledger(billing.tenant)
             AuditLog.objects.create(
                 user=request.user,
                 action='UPDATE',
@@ -804,6 +806,9 @@ def billing_view_print(request, pk):
     if get_user_role(request.user) == 'tenant' and billing.tenant.user != request.user:
         messages.error(request, 'You can only view your own billing.')
         return redirect('dashboard')
+    from core.ledger_statement import ensure_ledger_current_month
+    ensure_ledger_current_month(billing.tenant)
+    billing.refresh_from_db()
     payments = Payment.objects.filter(billing=billing).order_by('-payment_date', '-created_at', '-id')
     from core.models import SystemSetting
     context = {
@@ -823,6 +828,9 @@ def billing_view_export_pdf(request, pk):
     if get_user_role(request.user) == 'tenant' and billing.tenant.user != request.user:
         messages.error(request, 'You can only view your own billing.')
         return redirect('dashboard')
+    from core.ledger_statement import ensure_ledger_current_month
+    ensure_ledger_current_month(billing.tenant)
+    billing.refresh_from_db()
     payments = Payment.objects.filter(billing=billing).order_by('-payment_date', '-created_at', '-id')
     from core.models import SystemSetting
     context = {

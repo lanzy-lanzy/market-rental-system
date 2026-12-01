@@ -126,3 +126,39 @@ class LedgerStatementTests(BillingFixtureMixin, TestCase):
         statement = tenant_statement(self.tenant)
         self.assertEqual(statement['carried_balance'], Decimal('0'))
         self.assertEqual(statement['payable_balance'], Decimal('100'))
+
+    def test_stored_billing_and_ledger_sync_after_payment_edit_and_void(self):
+        from core.helpers import sync_tenant_billing_ledger
+        payment = self.pay('40')
+        payment.amount_paid = Decimal('75')
+        payment.save()
+        TenantLedger.objects.filter(payment=payment).update(credit=999)
+        sync_tenant_billing_ledger(self.tenant)
+        self.billing.refresh_from_db()
+        self.assertEqual(self.billing.amount_paid, Decimal('75'))
+        self.assertEqual(self.billing.balance, Decimal('25'))
+        self.assertEqual(TenantLedger.objects.get(payment=payment).credit, Decimal('75'))
+        payment.status = 'Void'
+        payment.save()
+        sync_tenant_billing_ledger(self.tenant)
+        self.billing.refresh_from_db()
+        self.assertEqual(self.billing.amount_paid, Decimal('0'))
+        self.assertEqual(self.billing.balance, Decimal('100'))
+        self.assertEqual(TenantLedger.objects.get(payment=payment).credit, Decimal('0'))
+
+    def test_sync_preserves_penalty_postings_without_double_billing(self):
+        from core.helpers import sync_tenant_billing_ledger
+        from django.db.models import Sum
+        self.billing.penalty_amount = Decimal('60')
+        self.billing.total_due = Decimal('160')
+        self.billing.save()
+        TenantLedger.objects.create(tenant=self.tenant, billing=self.billing,
+            transaction_date=self.billing.due_date, description='Penalty',
+            debit=30, credit=0, balance=0)
+        for _ in range(2):
+            sync_tenant_billing_ledger(self.tenant)
+        self.assertEqual(self.billing.ledger_entries.aggregate(t=Sum('debit'))['t'], Decimal('160'))
+        self.billing.refresh_from_db()
+        statement = tenant_statement(self.tenant)
+        self.assertEqual(statement['running_balance'], self.billing.balance)
+        self.assertEqual(statement['entries'][0].status, self.billing.status)

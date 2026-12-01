@@ -484,7 +484,7 @@ def payment_edit_modal(request, pk):
                     balance=0,
                     payment=payment,
                 )
-            from core.helpers import recalc_tenant_ledger
+            from core.helpers import sync_tenant_billing_ledger as recalc_tenant_ledger
             # Recalc both old and new tenant ledgers if tenant changed
             recalc_tenant_ledger(payment.tenant)
             if old_billing and old_billing.tenant_id != payment.tenant_id:
@@ -533,7 +533,7 @@ def payment_void(request, pk):
         for entry in ledger_entries:
             entry.delete()
         # Recompute chain for tenant to fix subsequent balances
-        from core.helpers import recalc_tenant_ledger
+        from core.helpers import sync_tenant_billing_ledger as recalc_tenant_ledger
         recalc_tenant_ledger(tenant_to_recalc)
 
         AuditLog.objects.create(

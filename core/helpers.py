@@ -416,7 +416,7 @@ def record_payment(*, tenant, billing, amount, payment_date, payment_method='Cas
         balance=Decimal('0.00'),
         payment=payment,
     )
-    recalc_tenant_ledger(tenant)
+    sync_tenant_billing_ledger(tenant)
     return payment
 
 
@@ -627,3 +627,43 @@ def save_numbered_notice(notice):
                 raise
             notice.pk = None
             notice._state.adding = True
+
+
+@transaction.atomic
+def sync_tenant_billing_ledger(tenant):
+    """Reconcile stored bills and ledger postings from valid receipts atomically."""
+    from core.models import Payment
+    for billing in Billing.objects.select_for_update().filter(tenant=tenant).order_by('pk'):
+        previous_status = billing.status
+        billing = recalc_billing_from_payments(billing)
+        if billing.balance > 0 and previous_status == 'Overdue':
+            billing.status = 'Overdue'
+            billing.save(update_fields=['status'])
+        charges = list(TenantLedger.objects.filter(billing=billing, payment__isnull=True).order_by('id'))
+        if charges:
+            # Keep separate penalty postings; adjust the original charge only.
+            other_debits = sum((e.debit for e in charges[1:]), Decimal('0.00'))
+            TenantLedger.objects.filter(pk=charges[0].pk).update(
+                tenant=tenant, debit=billing.total_due - other_debits, credit=0,
+            )
+        else:
+            TenantLedger.objects.create(
+                tenant=tenant, billing=billing, transaction_date=billing.due_date,
+                description='Rental billing', debit=billing.total_due, credit=0, balance=0,
+            )
+        remaining = max(billing.total_due, Decimal('0.00'))
+        for payment in Payment.objects.filter(billing=billing).order_by('payment_date', 'created_at', 'id'):
+            credit = Decimal('0.00')
+            if payment.status in ('Paid', 'Partial'):
+                credit = min(max(payment.amount_paid, Decimal('0.00')), remaining)
+                remaining -= credit
+            entries = list(TenantLedger.objects.filter(payment=payment).order_by('id'))
+            values = dict(tenant=tenant, billing=billing, transaction_date=payment.payment_date,
+                          description=f'Payment {payment.receipt_number} - {payment.payment_method}',
+                          debit=0, credit=credit)
+            if entries:
+                TenantLedger.objects.filter(pk=entries[0].pk).update(**values)
+                TenantLedger.objects.filter(pk__in=[e.pk for e in entries[1:]]).update(debit=0, credit=0)
+            elif credit > 0:
+                TenantLedger.objects.create(payment=payment, balance=0, **values)
+    return recalc_tenant_ledger(tenant)
