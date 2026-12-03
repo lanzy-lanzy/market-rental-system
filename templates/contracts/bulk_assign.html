@@ -52,9 +52,9 @@
                 {% if form.start_date.errors %}<p class="field-error">{{ form.start_date.errors.0 }}</p>{% endif %}
               </div>
               <div>
-                <label class="field-label">End of Contract <span class="text-ink-muted font-normal">(3-year default)</span></label>
+                <label class="field-label">End of Contract <span class="text-ink-muted font-normal">(1-year max validity)</span></label>
                 {{ form.end_date }}
-                <p class="field-hint">Defaults to 3 years from start date.</p>
+                <p class="field-hint">Maximum 1 year from start date (defaults to 1 year).</p>
                 {% if form.end_date.errors %}<p class="field-error">{{ form.end_date.errors.0 }}</p>{% endif %}
               </div>
             </div>
@@ -88,7 +88,7 @@
         </div>
 
         <div class="mt-4 rounded-xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-xs text-amber-900">
-          <strong>Contract Terms Notice:</strong> Contracts default to a <strong>3-year term</strong>. Each contract and its monthly rental rate are subject to change in case of stall renovation or expansion.
+          <strong>Contract Terms Notice:</strong> Contracts have a maximum validity of <strong>1 year</strong> (renewable upon full settlement). Each contract and its monthly rental rate are subject to change in case of stall renovation or expansion.
         </div>
 
         <!-- Submit -->

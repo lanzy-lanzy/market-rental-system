@@ -333,7 +333,8 @@ class RentalContractForm(forms.ModelForm):
             ).distinct().order_by('stall_number')
 
         self.fields['end_date'].help_text = (
-            f'Defaults to {RentalContract.DEFAULT_DURATION_YEARS} years from start date if left blank.'
+            f'Maximum validity is {RentalContract.DEFAULT_DURATION_YEARS} year from start date '
+            f'(defaults to {RentalContract.DEFAULT_DURATION_YEARS} year if left blank).'
         )
         self.fields['end_date'].widget.attrs['data-default-duration-years'] = str(
             RentalContract.DEFAULT_DURATION_YEARS
@@ -404,8 +405,19 @@ class RentalContractForm(forms.ModelForm):
         end_date = cleaned.get('end_date')
         if start_date and not end_date:
             cleaned['end_date'] = RentalContract.compute_end_date(start_date)
-        elif start_date and end_date and end_date <= start_date:
-            self.add_error('end_date', 'End date must be later than the start date.')
+        elif start_date and end_date:
+            if end_date <= start_date:
+                self.add_error('end_date', 'End date must be later than the start date.')
+            else:
+                max_end = RentalContract.compute_end_date(
+                    start_date, years=RentalContract.DEFAULT_DURATION_YEARS
+                )
+                if max_end and end_date > max_end:
+                    self.add_error(
+                        'end_date',
+                        f'Contract validity cannot exceed {RentalContract.DEFAULT_DURATION_YEARS} year '
+                        f'(maximum end date: {max_end.strftime("%B %d, %Y")}).',
+                    )
         stall = cleaned.get('stall')
         status = cleaned.get('status')
         if stall and status == 'Active':
@@ -801,8 +813,8 @@ class BulkAssignStallsForm(forms.Form):
     )
     end_date = forms.DateField(
         widget=DateInput(attrs={'class': TW_INPUT, 'data-default-duration-years': str(RentalContract.DEFAULT_DURATION_YEARS)}),
-        label='End Date (3-Year Term)',
-        help_text='Defaults to 3 years from start date if left blank.',
+        label='End Date (1-Year Max Term)',
+        help_text='Maximum validity is 1 year from start date (defaults to 1 year if left blank).',
         required=False,
     )
     due_day = forms.IntegerField(
@@ -851,8 +863,19 @@ class BulkAssignStallsForm(forms.Form):
         end = cleaned.get('end_date')
         if start and not end:
             cleaned['end_date'] = RentalContract.compute_end_date(start)
-        elif start and end and end <= start:
-            self.add_error('end_date', 'End date must be later than the start date.')
+        elif start and end:
+            if end <= start:
+                self.add_error('end_date', 'End date must be later than the start date.')
+            else:
+                max_end = RentalContract.compute_end_date(
+                    start, years=RentalContract.DEFAULT_DURATION_YEARS
+                )
+                if max_end and end > max_end:
+                    self.add_error(
+                        'end_date',
+                        f'Contract validity cannot exceed {RentalContract.DEFAULT_DURATION_YEARS} year '
+                        f'(maximum end date: {max_end.strftime("%B %d, %Y")}).',
+                    )
         return cleaned
 
 

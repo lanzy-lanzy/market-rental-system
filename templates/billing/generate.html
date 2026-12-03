@@ -66,6 +66,10 @@
               <input type="number" name="billing_year" value="{{ current_year }}" class="field w-full">
             </div>
           </div>
+          <div>
+            <label class="field-label">Partial / Custom Billing Amount (&#8369;) <span class="text-ink-muted font-normal">(optional — leave blank for full monthly rent)</span></label>
+            <input type="number" name="custom_amount" step="0.01" min="0.01" placeholder="Defaults to contract monthly rent" class="field w-full tabular-nums">
+          </div>
           <button type="submit" class="btn btn-primary w-full">
             Generate Billing
           </button>

@@ -47,6 +47,8 @@
       <select name="status" hx-get="{% url 'contract_list' %}" hx-target="#contract-table-wrapper" hx-trigger="change" hx-include="[name='search']" hx-push-url="true" class="field sm:w-auto">
         <option value="">All Status</option>
         <option value="Active" {% if status_filter == 'Active' %}selected{% endif %}>● Active</option>
+        <option value="For Renewal" {% if status_filter == 'For Renewal' %}selected{% endif %}>↻ For Renewal</option>
+        <option value="Pending Settlement" {% if status_filter == 'Pending Settlement' %}selected{% endif %}>! Pending Settlement</option>
         <option value="Expired" {% if status_filter == 'Expired' %}selected{% endif %}>⬢ Expired</option>
         <option value="Terminated" {% if status_filter == 'Terminated' %}selected{% endif %}>✕ Terminated</option>
         <option value="Pending" {% if status_filter == 'Pending' %}selected{% endif %}>◐ Pending</option>

@@ -243,10 +243,12 @@ class ContractAddViewTests(TestCase):
         self.client.force_login(self.admin)
 
     def _payload(self, stalls):
+        start = date.today().replace(day=1)
+        end = RentalContract.compute_end_date(start)
         return {
             'tenant': self.tenant.pk,
             'stalls': [str(stall.pk) for stall in stalls],
-            'start_date': '2026-10-01', 'end_date': '2027-09-30',
+            'start_date': start.isoformat(), 'end_date': end.isoformat(),
             'due_day': 5, 'security_deposit': '1000', 'status': 'Active', 'remarks': '',
         }
 
@@ -286,8 +288,8 @@ class ContractAddViewTests(TestCase):
         self.assertEqual(AuditLog.objects.filter(action='BULK_ASSIGN').count(), 1)
 
 
-class ContractThreeYearDurationTests(TestCase):
-    """Contracts default to a 3-year end_date when not explicitly provided."""
+class ContractOneYearDurationTests(TestCase):
+    """Contracts have a maximum validity of 1 year and default to +1 year."""
 
     @classmethod
     def setUpTestData(cls):
@@ -297,27 +299,27 @@ class ContractThreeYearDurationTests(TestCase):
         cls.stall_b = Stall.objects.create(
             stall_number='MS-02', section=cls.section, monthly_rate=2500, status='Vacant')
         cls.tenant = Tenant.objects.create(
-            tenant_id='TEN-501', full_name='Three Year Tenant', address='Poblacion',
+            tenant_id='TEN-501', full_name='One Year Tenant', address='Poblacion',
             contact_number='09000000501', status='Active')
 
-    def test_compute_end_date_adds_three_years_and_handles_leap_day(self):
+    def test_compute_end_date_adds_one_year_and_handles_leap_day(self):
         self.assertEqual(
             RentalContract.compute_end_date(date(2026, 6, 15)),
-            date(2029, 6, 15),
+            date(2027, 6, 15),
         )
         self.assertEqual(
             RentalContract.compute_end_date(date(2024, 2, 29)),
-            date(2027, 2, 28),
+            date(2025, 2, 28),
         )
 
-    def test_model_save_defaults_end_date_to_three_years(self):
+    def test_model_save_defaults_end_date_to_one_year(self):
         contract = RentalContract.objects.create(
             tenant=self.tenant, stall=self.stall_a, status='Active',
             start_date=date(2026, 3, 10), monthly_rent=2000, due_day=5, security_deposit=0,
         )
-        self.assertEqual(contract.end_date, date(2029, 3, 10))
+        self.assertEqual(contract.end_date, date(2027, 3, 10))
 
-    def test_new_contract_form_sets_three_year_initial_and_fills_blank_end_date(self):
+    def test_new_contract_form_sets_one_year_initial_and_fills_blank_end_date(self):
         unbound = RentalContractForm()
         self.assertEqual(unbound.fields['start_date'].initial, date.today())
         self.assertEqual(
@@ -337,7 +339,22 @@ class ContractThreeYearDurationTests(TestCase):
         })
         self.assertTrue(form.is_valid(), form.errors)
         contract = form.save()
-        self.assertEqual(contract.end_date, date(2029, 8, 1))
+        self.assertEqual(contract.end_date, date(2027, 8, 1))
+
+    def test_form_rejects_end_date_exceeding_one_year(self):
+        form = RentalContractForm(data={
+            'tenant': self.tenant.pk,
+            'stalls': [str(self.stall_b.pk)],
+            'start_date': '2026-08-01',
+            'end_date': '2027-08-02',
+            'due_day': 5,
+            'security_deposit': '1000',
+            'status': 'Active',
+            'remarks': '',
+        })
+        self.assertFalse(form.is_valid())
+        self.assertIn('end_date', form.errors)
+        self.assertIn('cannot exceed 1 year', str(form.errors['end_date']))
 
     def test_form_rejects_end_date_on_or_before_start_date(self):
         form = RentalContractForm(data={

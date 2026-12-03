@@ -420,7 +420,73 @@ def record_payment(*, tenant, billing, amount, payment_date, payment_method='Cas
         payment=payment,
     )
     sync_tenant_billing_ledger(tenant)
+
+    # If this payment settles the last outstanding balance on an expired
+    # contract waiting for settlement, automatically promote it to For Renewal.
+    contract = locked.contract
+    if (
+        contract is not None
+        and contract.end_date is not None
+        and contract.end_date <= date.today()
+        and contract.status == 'Pending Settlement'
+        and contract.is_eligible_for_renewal()
+    ):
+        contract.status = 'For Renewal'
+        contract.save(update_fields=['status', 'updated_at'])
+
     return payment
+
+
+@transaction.atomic
+def evaluate_contract_expirations(as_of=None, contract=None):
+    """Evaluate contracts whose end_date has passed and apply expiration rules.
+
+    For every contract with ``end_date <= as_of`` in ``Active``, ``For Renewal``,
+    or ``Pending Settlement`` status:
+    - Any unpaid or partially paid billing under the contract (``balance > 0``)
+      is marked ``Overdue``.
+    - If any outstanding balance remains under the contract, the contract is
+      set to ``Pending Settlement``.
+    - If all billings are fully settled (``outstanding_balance == 0``), the
+      contract transitions to ``For Renewal``.
+    """
+    from django.db.models import Q
+    from core.models import RentalContract
+
+    as_of = as_of or date.today()
+    qs = RentalContract.objects.select_for_update().filter(
+        end_date__isnull=False,
+        end_date__lte=as_of,
+        status__in=['Active', 'For Renewal', 'Pending Settlement'],
+    )
+    if contract is not None:
+        qs = qs.filter(pk=contract.pk)
+
+    summary = {'for_renewal': 0, 'pending_settlement': 0, 'overdue_billings': 0}
+
+    for item in qs:
+        unsettled = Billing.objects.select_for_update().filter(
+            contract=item,
+        ).filter(Q(balance__gt=0) | ~Q(status='Paid'))
+
+        for bill in unsettled:
+            if Decimal(bill.balance or 0) > 0 and bill.status != 'Overdue':
+                bill.status = 'Overdue'
+                bill.save(update_fields=['status', 'updated_at'])
+                summary['overdue_billings'] += 1
+
+        if item.is_eligible_for_renewal():
+            target_status = 'For Renewal'
+            summary['for_renewal'] += 1
+        else:
+            target_status = 'Pending Settlement'
+            summary['pending_settlement'] += 1
+
+        if item.status != target_status:
+            item.status = target_status
+            item.save(update_fields=['status', 'updated_at'])
+
+    return summary
 
 
 @transaction.atomic

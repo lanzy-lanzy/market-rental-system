@@ -20,7 +20,7 @@ from core.forms import BillingForm, QuickCollectForm
 from core.helpers import (
     ensure_current_month_billings, ensure_initial_billing, render_to_pdf_response,
     record_payment, maybe_apply_overdue_penalties, receipt_print_url,
-    generate_receipt_number, refresh_tenant_accounts,
+    generate_receipt_number, refresh_tenant_accounts, evaluate_contract_expirations,
 )
 
 
@@ -68,6 +68,7 @@ def billing_list(request):
         if get_user_role(request.user) in {'admin', 'collector', 'cashier', 'supervisor', 'treasurer'} or request.user.is_superuser:
             ensure_current_month_billings()
             maybe_apply_overdue_penalties()
+            evaluate_contract_expirations()
     except Exception:
         pass
 
@@ -210,7 +211,18 @@ def billing_generate(request):
 
         due_day = contract.due_day
         due_date = safe_due_date(billing_year, billing_month, due_day)
-        rental_amount = contract.monthly_rent
+        raw_custom_amount = (request.POST.get('custom_amount') or '').strip()
+        if raw_custom_amount:
+            try:
+                rental_amount = Decimal(raw_custom_amount).quantize(Decimal('0.01'))
+            except Exception:
+                messages.error(request, 'Invalid custom billing amount.')
+                return redirect('billing_generate')
+            if rental_amount <= 0:
+                messages.error(request, 'Billing amount must be greater than zero.')
+                return redirect('billing_generate')
+        else:
+            rental_amount = contract.monthly_rent
         penalty_amount = compute_penalty(contract, billing_month, billing_year, due_date)
         total_due = rental_amount + penalty_amount
 
@@ -341,6 +353,7 @@ def billing_view(request, pk):
         return redirect('dashboard')
     from core.ledger_statement import ensure_ledger_current_month
     ensure_ledger_current_month(billing.tenant)
+    evaluate_contract_expirations(contract=billing.contract)
     billing.refresh_from_db()
     payments = Payment.objects.filter(billing=billing).order_by('-payment_date', '-created_at', '-id')
     context = {
@@ -576,6 +589,8 @@ def billing_tenant_collect(request, tenant_pk):
         pass
 
     refresh_tenant_accounts(tenant)
+    for contract in tenant.contracts.filter(status__in=['Active', 'Pending Settlement', 'For Renewal']):
+        evaluate_contract_expirations(contract=contract)
     billings = list(_tenant_outstanding_qs(tenant))
     outstanding = [b for b in billings if b.balance and b.balance > 0 and b.status != 'Paid']
     today = date.today()
@@ -798,6 +813,7 @@ def billing_list_print(request):
         if get_user_role(request.user) in {'admin', 'collector', 'cashier', 'supervisor', 'treasurer'} or request.user.is_superuser:
             ensure_current_month_billings()
             maybe_apply_overdue_penalties()
+            evaluate_contract_expirations()
     except Exception:
         pass
     billings = Billing.objects.select_related('tenant', 'stall', 'contract').all().order_by('-billing_year', '-billing_month', '-created_at', '-id')
@@ -844,6 +860,7 @@ def billing_list_export_pdf(request):
         if get_user_role(request.user) in {'admin', 'collector', 'cashier', 'supervisor', 'treasurer'} or request.user.is_superuser:
             ensure_current_month_billings()
             maybe_apply_overdue_penalties()
+            evaluate_contract_expirations()
     except Exception:
         pass
     billings = Billing.objects.select_related('tenant', 'stall', 'contract').all().order_by('-billing_year', '-billing_month', '-created_at', '-id')
@@ -893,6 +910,7 @@ def billing_view_print(request, pk):
         return redirect('dashboard')
     from core.ledger_statement import ensure_ledger_current_month
     ensure_ledger_current_month(billing.tenant)
+    evaluate_contract_expirations(contract=billing.contract)
     billing.refresh_from_db()
     payments = Payment.objects.filter(billing=billing).order_by('-payment_date', '-created_at', '-id')
     from core.models import SystemSetting
@@ -915,6 +933,7 @@ def billing_view_export_pdf(request, pk):
         return redirect('dashboard')
     from core.ledger_statement import ensure_ledger_current_month
     ensure_ledger_current_month(billing.tenant)
+    evaluate_contract_expirations(contract=billing.contract)
     billing.refresh_from_db()
     payments = Payment.objects.filter(billing=billing).order_by('-payment_date', '-created_at', '-id')
     from core.models import SystemSetting

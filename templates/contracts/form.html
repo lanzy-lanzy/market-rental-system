@@ -52,9 +52,9 @@
             {% if form.start_date.errors %}<p class="field-error">{{ form.start_date.errors.0 }}</p>{% endif %}
           </div>
           <div>
-            <label class="field-label">End of Contract <span class="text-ink-muted font-normal">(defaults to 3 years)</span></label>
+            <label class="field-label">End of Contract <span class="text-ink-muted font-normal">(1-year max validity)</span></label>
             {{ form.end_date }}
-            <p class="field-hint">Automatically set to 3 years from start date if left blank.</p>
+            <p class="field-hint">Maximum validity is 1 year from start date (defaults to 1 year if left blank).</p>
             {% if form.end_date.errors %}<p class="field-error">{{ form.end_date.errors.0 }}</p>{% endif %}
           </div>
           <div>
@@ -84,7 +84,7 @@
           </div>
         </div>
         <div class="mt-4 rounded-xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-xs text-amber-900">
-          <strong>Contract Terms Notice:</strong> Standard contract duration is <strong>3 years</strong>. This contract and its monthly rental rate are subject to change in the event of stall renovation, expansion, or market redevelopment approved by the Local Government Unit.
+          <strong>Contract Terms Notice:</strong> Maximum contract validity is <strong>1 year</strong> (renewable upon full settlement of all balances). This contract and its monthly rental rate are subject to change in the event of stall renovation, expansion, or market redevelopment approved by the Local Government Unit.
         </div>
         <div class="mt-6 flex items-center justify-end gap-3 border-t border-emerald-900/10 pt-4">
           <a href="{% url 'contract_list' %}" class="btn btn-ghost">Cancel</a>

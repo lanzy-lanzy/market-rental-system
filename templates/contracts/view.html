@@ -26,6 +26,14 @@
         </div>
       </div>
       <div class="flex flex-wrap gap-2">
+        {% if contract.status == 'For Renewal' or contract.status == 'Pending Settlement' or contract.status == 'Active' %}
+        <a href="{% url 'contract_renew' contract.id %}" class="btn btn-primary">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          Renew Contract
+        </a>
+        {% endif %}
         <button type="button"
                 hx-get="{% url 'contract_amend' contract.id %}"
                 hx-target="#modal-content"
@@ -126,6 +134,47 @@
       </div>
     </div>
 
+  </div>
+
+  <!-- ══ Renewal Eligibility & 1-Year Renewal Workflow ══ -->
+  <div class="panel overflow-hidden">
+    <div class="panel-header">
+      <div>
+        <h3 class="panel-title">Renewal Eligibility (1-Year Maximum Term)</h3>
+        <p class="panel-subtitle">Contracts must have zero outstanding or overdue balances before renewal is permitted</p>
+      </div>
+      {% if eligible_for_renewal %}
+      <span class="badge badge-emerald">Eligible for Renewal</span>
+      {% else %}
+      <span class="badge badge-red">Pending Settlement</span>
+      {% endif %}
+    </div>
+    <div class="panel-body">
+      {% if not eligible_for_renewal %}
+      <div class="alert alert-error">
+        <div class="flex-1">
+          <p class="font-bold">{{ renewal_blocked_message }}</p>
+          <p class="mt-1 text-xs tabular-nums">
+            Outstanding balance on this contract: <strong>&#8369;{{ outstanding_balance|floatformat:2|intcomma }}</strong>
+            ({{ outstanding_billings|length }} unsettled billing{{ outstanding_billings|length|pluralize }}).
+          </p>
+        </div>
+        <a href="{% url 'billing_tenant_collect' contract.tenant.id %}" class="btn btn-primary btn-sm shrink-0">Settle Balances</a>
+      </div>
+      {% else %}
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p class="text-sm font-semibold text-ink">All billings under this contract are fully settled (&#8369;0.00 balance).</p>
+          <p class="mt-1 text-xs text-ink-muted tabular-nums">
+            Approving renewal will generate a new 1-year Active contract ({{ suggested_renewal_start|date:"M d, Y" }} – {{ suggested_renewal_end|date:"M d, Y" }}) and mark this contract Expired.
+          </p>
+        </div>
+        {% if contract.status != 'Expired' and contract.status != 'Terminated' %}
+        <a href="{% url 'contract_renew' contract.id %}" class="btn btn-primary shrink-0">Renew Contract (1-Year Term)</a>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
   </div>
 
   <!-- ══ Renovation / Expansion Rate-Change Notice ══ -->

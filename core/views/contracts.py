@@ -4,12 +4,16 @@ from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Q
 from django.db import IntegrityError, transaction
-from datetime import date
+from datetime import date, timedelta
 
 from core.models import RentalContract, ContractAmendment, Tenant, Stall, Billing, AuditLog
 from core.forms import RentalContractForm, BulkAssignStallsForm, ContractAmendmentForm
 from core.permissions import management_required
-from core.helpers import ensure_initial_billing, render_to_pdf_response
+from core.helpers import (
+    ensure_initial_billing,
+    evaluate_contract_expirations,
+    render_to_pdf_response,
+)
 from django.contrib.auth.decorators import login_required
 
 
@@ -44,6 +48,10 @@ def describe_contracts(contracts):
 
 @management_required
 def contract_list(request):
+    try:
+        evaluate_contract_expirations()
+    except Exception:
+        pass
     contracts = RentalContract.objects.select_related(
         'tenant', 'stall', 'stall__section'
     ).all().order_by('-start_date', '-created_at', '-id')
@@ -214,15 +222,141 @@ def contract_view(request, pk):
         RentalContract.objects.select_related('tenant', 'stall', 'stall__section'),
         pk=pk
     )
+    try:
+        evaluate_contract_expirations(contract=contract)
+        contract.refresh_from_db()
+    except Exception:
+        pass
     billings = Billing.objects.filter(contract=contract).order_by('-billing_year', '-billing_month', '-created_at', '-id')
     amendments = contract.amendments.select_related('created_by').all()
+    outstanding_billings = contract.outstanding_billings().order_by('billing_year', 'billing_month')
+    outstanding_balance = contract.outstanding_balance
+    eligible_for_renewal = contract.is_eligible_for_renewal()
+    suggested_renewal_start = max(
+        (contract.end_date + timedelta(days=1)) if contract.end_date else date.today(),
+        date.today(),
+    )
+    suggested_renewal_end = RentalContract.compute_end_date(suggested_renewal_start, years=1)
     context = {
         'contract': contract,
         'billings': billings,
         'amendments': amendments,
         'renovation_notice': RentalContract.RENOVATION_EXPANSION_NOTICE,
+        'outstanding_billings': outstanding_billings,
+        'outstanding_balance': outstanding_balance,
+        'eligible_for_renewal': eligible_for_renewal,
+        'renewal_blocked_message': RentalContract.RENEWAL_BLOCKED_MESSAGE,
+        'suggested_renewal_start': suggested_renewal_start,
+        'suggested_renewal_end': suggested_renewal_end,
     }
     return render(request, 'contracts/view.html', context)
+
+
+@management_required
+def contract_renew(request, pk):
+    """Validate settlement and generate a new 1-year Active contract upon approval."""
+    contract = get_object_or_404(
+        RentalContract.objects.select_related('tenant', 'stall', 'stall__section'),
+        pk=pk,
+    )
+    try:
+        evaluate_contract_expirations(contract=contract)
+        contract.refresh_from_db()
+    except Exception:
+        pass
+
+    outstanding_billings = contract.outstanding_billings().order_by('billing_year', 'billing_month')
+    outstanding_balance = contract.outstanding_balance
+    eligible = contract.is_eligible_for_renewal()
+    default_start = max(
+        (contract.end_date + timedelta(days=1)) if contract.end_date else date.today(),
+        date.today(),
+    )
+    default_end = RentalContract.compute_end_date(default_start, years=1)
+
+    if request.method == 'POST':
+        if not eligible:
+            messages.error(request, RentalContract.RENEWAL_BLOCKED_MESSAGE)
+            return render(
+                request,
+                'contracts/renew.html',
+                {
+                    'contract': contract,
+                    'eligible_for_renewal': False,
+                    'outstanding_billings': outstanding_billings,
+                    'outstanding_balance': outstanding_balance,
+                    'renewal_blocked_message': RentalContract.RENEWAL_BLOCKED_MESSAGE,
+                    'suggested_renewal_start': default_start,
+                    'suggested_renewal_end': default_end,
+                },
+                status=400,
+            )
+
+        raw_start = (request.POST.get('start_date') or '').strip()
+        new_start = default_start
+        if raw_start:
+            try:
+                parsed = date.fromisoformat(raw_start)
+                if parsed >= date.today() or (contract.end_date and parsed > contract.end_date):
+                    new_start = parsed
+            except ValueError:
+                pass
+        new_end = RentalContract.compute_end_date(new_start, years=1)
+
+        with transaction.atomic():
+            locked_old = RentalContract.objects.select_for_update().get(pk=contract.pk)
+            if not locked_old.is_eligible_for_renewal():
+                messages.error(request, RentalContract.RENEWAL_BLOCKED_MESSAGE)
+                return redirect('contract_view', pk=locked_old.pk)
+
+            locked_old.status = 'Expired'
+            locked_old.save(update_fields=['status', 'updated_at'])
+
+            new_contract = RentalContract.objects.create(
+                tenant=locked_old.tenant,
+                stall=locked_old.stall,
+                start_date=new_start,
+                end_date=new_end,
+                monthly_rent=locked_old.monthly_rent,
+                due_day=locked_old.due_day,
+                security_deposit=locked_old.security_deposit,
+                status='Active',
+                remarks=f'Renewed from Contract #{locked_old.pk} (1-year term).',
+            )
+            if locked_old.stall.status != 'Occupied':
+                locked_old.stall.status = 'Occupied'
+                locked_old.stall.save(update_fields=['status'])
+            try:
+                ensure_initial_billing(new_contract)
+            except Exception:
+                pass
+
+        AuditLog.objects.create(
+            user=request.user,
+            action='RENEW',
+            module='RentalContract',
+            description=(
+                f'Renewed contract #{contract.pk} -> #{new_contract.pk} for '
+                f'{new_contract.tenant.full_name} - {new_contract.stall.stall_number} '
+                f'({new_start.isoformat()} to {new_end.isoformat()})'
+            ),
+            ip_address=request.META.get('REMOTE_ADDR'),
+        )
+        messages.success(
+            request,
+            f'Contract renewed for 1 year ({new_start:%b %d, %Y} – {new_end:%b %d, %Y}).',
+        )
+        return redirect('contract_view', pk=new_contract.pk)
+
+    return render(request, 'contracts/renew.html', {
+        'contract': contract,
+        'eligible_for_renewal': eligible,
+        'outstanding_billings': outstanding_billings,
+        'outstanding_balance': outstanding_balance,
+        'renewal_blocked_message': RentalContract.RENEWAL_BLOCKED_MESSAGE,
+        'suggested_renewal_start': default_start,
+        'suggested_renewal_end': default_end,
+    })
 
 
 @management_required

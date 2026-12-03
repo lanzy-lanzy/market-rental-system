@@ -171,7 +171,7 @@ class ContractAmendmentTests(TestCase):
         detail_resp = self.client.get(f'/contracts/{self.contract.pk}/')
         self.assertEqual(detail_resp.status_code, 200)
         self.assertContains(detail_resp, 'End of Contract')
-        self.assertContains(detail_resp, 'January 15, 2029')
+        self.assertContains(detail_resp, 'January 15, 2027')
         self.assertContains(detail_resp, 'subject to change')
         self.assertContains(detail_resp, 'Stall Expansion')
         self.assertContains(detail_resp, 'Corner stall expansion')
@@ -179,7 +179,7 @@ class ContractAmendmentTests(TestCase):
         print_resp = self.client.get(f'/contracts/{self.contract.pk}/print/')
         self.assertEqual(print_resp.status_code, 200)
         self.assertContains(print_resp, 'End of Contract')
-        self.assertContains(print_resp, 'January 15, 2029')
+        self.assertContains(print_resp, 'January 15, 2027')
         self.assertContains(print_resp, 'subject to change')
         self.assertContains(print_resp, 'Rate &amp; Terms Amendment History')
         self.assertContains(print_resp, 'Corner stall expansion')
@@ -187,9 +187,9 @@ class ContractAmendmentTests(TestCase):
         list_resp = self.client.get('/contracts/')
         self.assertEqual(list_resp.status_code, 200)
         self.assertContains(list_resp, 'End of Contract')
-        self.assertContains(list_resp, 'Jan 15, 2029')
+        self.assertContains(list_resp, 'Jan 15, 2027')
 
-    def test_bulk_assign_defaults_end_date_to_three_years(self):
+    def test_bulk_assign_defaults_end_date_to_one_year(self):
         form = BulkAssignStallsForm(data={
             'tenant': self.tenant.pk,
             'stalls': [str(self.vacant_stall.pk)],
@@ -200,4 +200,4 @@ class ContractAmendmentTests(TestCase):
             'remarks': '',
         })
         self.assertTrue(form.is_valid(), form.errors)
-        self.assertEqual(form.cleaned_data['end_date'], date(2029, 4, 1))
+        self.assertEqual(form.cleaned_data['end_date'], date(2027, 4, 1))

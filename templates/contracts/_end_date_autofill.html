@@ -1,8 +1,8 @@
 {% comment %}
 Shared by templates/contracts/form.html, _modal_form.html, and bulk_assign.html.
-Automatically defaults end_date to 3 years (data-default-duration-years) after
-start_date whenever start_date changes, unless the encoder explicitly sets a
-custom end_date.
+Automatically defaults end_date to 1 year (data-default-duration-years, maximum
+validity period) after start_date whenever start_date changes, unless the
+encoder explicitly sets a shorter custom end_date.
 {% endcomment %}
 <script>
 (function () {
@@ -12,7 +12,7 @@ custom end_date.
   var endInput = scope.querySelector('input[name=end_date]') || document.querySelector('input[name=end_date]');
   if (!startInput || !endInput) return;
 
-  var years = parseInt(endInput.getAttribute('data-default-duration-years') || '3', 10) || 3;
+  var years = parseInt(endInput.getAttribute('data-default-duration-years') || '1', 10) || 1;
 
   function addYearsIso(isoDate, deltaYears) {
     if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
@@ -32,6 +32,7 @@ custom end_date.
   var lastAutoValue = '';
   if (startInput.value) {
     var computed = addYearsIso(startInput.value, years);
+    if (computed) endInput.max = computed;
     if (!endInput.value) {
       endInput.value = computed;
       lastAutoValue = computed;
@@ -53,8 +54,9 @@ custom end_date.
 
   startInput.addEventListener('change', function () {
     if (!startInput.value) return;
-    if (manualOverride && endInput.value) return;
     var computed = addYearsIso(startInput.value, years);
+    if (computed) endInput.max = computed;
+    if (manualOverride && endInput.value && (!computed || endInput.value <= computed)) return;
     if (computed) {
       endInput.value = computed;
       lastAutoValue = computed;

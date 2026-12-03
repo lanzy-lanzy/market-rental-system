@@ -1,5 +1,7 @@
 # core/models.py - Public Market Rental and Collection Management System
 
+from decimal import Decimal
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.contrib.auth.models import User
 
@@ -155,7 +157,11 @@ class Tenant(models.Model):
 
 
 class RentalContract(models.Model):
-    DEFAULT_DURATION_YEARS = 3
+    DEFAULT_DURATION_YEARS = 1
+    RENEWAL_BLOCKED_MESSAGE = (
+        'Contract renewal cannot proceed. All outstanding and overdue balances '
+        'must be fully settled before renewal is allowed.'
+    )
     RENOVATION_EXPANSION_NOTICE = (
         'This contract and its monthly rental rate are subject to change in the '
         'event of stall renovation, expansion, or market redevelopment approved '
@@ -163,6 +169,8 @@ class RentalContract(models.Model):
     )
     STATUS_CHOICES = [
         ('Active', 'Active'),
+        ('For Renewal', 'For Renewal'),
+        ('Pending Settlement', 'Pending Settlement'),
         ('Expired', 'Expired'),
         ('Terminated', 'Terminated'),
         ('Pending', 'Pending'),
@@ -191,7 +199,7 @@ class RentalContract(models.Model):
 
     @classmethod
     def compute_end_date(cls, start_date, years=None):
-        """Return the default contract end date (3 years from start_date)."""
+        """Return the default contract end date (1 year max validity from start_date)."""
         if not start_date:
             return None
         duration = cls.DEFAULT_DURATION_YEARS if years is None else years
@@ -200,6 +208,36 @@ class RentalContract(models.Model):
         except ValueError:
             # Handle Feb 29 -> Feb 28 on non-leap target years.
             return start_date.replace(year=start_date.year + duration, day=28)
+
+    def clean(self):
+        super().clean()
+        if self.start_date and self.end_date:
+            if self.end_date <= self.start_date:
+                raise ValidationError({'end_date': 'End date must be later than the start date.'})
+            max_end = self.compute_end_date(self.start_date, years=self.DEFAULT_DURATION_YEARS)
+            if max_end and self.end_date > max_end:
+                raise ValidationError({
+                    'end_date': (
+                        f'Contract validity cannot exceed {self.DEFAULT_DURATION_YEARS} year '
+                        f'(maximum end date: {max_end.strftime("%B %d, %Y")}).'
+                    )
+                })
+
+    def outstanding_billings(self):
+        """Return all billings under this contract that are not fully paid."""
+        return self.billings.filter(models.Q(balance__gt=0) | ~models.Q(status='Paid'))
+
+    @property
+    def outstanding_balance(self):
+        """Total unpaid/overdue balance remaining across all billings of this contract."""
+        total = self.outstanding_billings().aggregate(total=models.Sum('balance'))['total']
+        return Decimal(total or 0).quantize(Decimal('0.01'))
+
+    def is_eligible_for_renewal(self):
+        """True only when every billing is Paid, no overdue balances exist, and balance == 0."""
+        if self.outstanding_billings().exists():
+            return False
+        return self.outstanding_balance == Decimal('0.00')
 
     def save(self, *args, **kwargs):
         if self.start_date and not self.end_date:
@@ -252,7 +290,7 @@ class Billing(models.Model):
     STATUS_CHOICES = [
         ('Unpaid', 'Unpaid'),
         ('Paid', 'Paid'),
-        ('Partial', 'Partial'),
+        ('Partial', 'Partially Paid'),
         ('Overdue', 'Overdue'),
     ]
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='billings')
