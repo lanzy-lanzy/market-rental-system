@@ -593,21 +593,6 @@ class PaymentForm(forms.ModelForm):
             raise forms.ValidationError('Selected billing does not belong to the selected tenant.')
         if billing and stall and billing.stall_id != stall.id:
             raise forms.ValidationError('Selected billing does not belong to the selected stall.')
-        # Arrears-first: do not allow paying a newer month while earlier unpaid/overdue months exist.
-        if billing and not self.instance.pk and cleaned.get('status') not in ('Void', 'Cancelled'):
-            earlier = Billing.objects.filter(
-                tenant=billing.tenant,
-                balance__gt=0,
-            ).exclude(status='Paid').filter(
-                Q(billing_year__lt=billing.billing_year)
-                | Q(billing_year=billing.billing_year, billing_month__lt=billing.billing_month)
-            ).order_by('billing_year', 'billing_month', 'id')
-            if earlier.exists():
-                periods = ', '.join(f'{b.billing_month:02d}/{b.billing_year}' for b in earlier)
-                self.add_error(
-                    'billing',
-                    f'Arrears-first rule: settle earlier unpaid/overdue period(s) ({periods}) before paying {billing.billing_month:02d}/{billing.billing_year}.',
-                )
         # Auto total_amount_due if billing present
         if billing and not cleaned.get('total_amount_due'):
             cleaned['total_amount_due'] = billing.total_due

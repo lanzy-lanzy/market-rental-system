@@ -88,16 +88,12 @@
           <div>
             <p class="section-title">Step 1 — Review</p>
             <h3 class="mt-1 text-sm font-extrabold text-ink">Month-by-month breakdown</h3>
-            <p class="text-xs text-ink-muted">Arrears-first rule: unpaid/overdue previous months must be settled before newer months. Ticking a later month automatically selects all preceding unpaid months. Use Arrears-First (FIFO) Cash mode to record partial payments of any amount.</p>
+            <p class="text-xs text-ink-muted">Select any unpaid or overdue month(s) to collect in full, or switch to Arrears-First (FIFO) Cash mode to enter any partial or lump-sum cash amount.</p>
           </div>
           <div class="flex items-center gap-2">
             <button type="button" id="select-all" class="btn btn-ghost btn-sm">Select all outstanding</button>
             <button type="button" id="clear-all" class="btn btn-ghost btn-sm">Clear</button>
           </div>
-        </div>
-        <div id="arrears-auto-notice" class="alert alert-info mt-3 hidden text-xs">
-          <span class="font-bold">Arrears-first rule:</span>
-          <span class="flex-1">Earlier unpaid/overdue month(s) were automatically selected so overdue balances are settled first.</span>
         </div>
       </div>
 
@@ -369,38 +365,9 @@
       });
     }
 
-    const arrearsNotice = document.getElementById('arrears-auto-notice');
-
-    function enforceArrearsOrder(changedCb) {
-      const targetKey = changedCb.dataset.periodKey || '';
-      if (changedCb.checked) {
-        let autoSelected = 0;
-        checkboxes.forEach(cb => {
-          if ((cb.dataset.periodKey || '') < targetKey && !cb.checked) {
-            cb.checked = true;
-            autoSelected++;
-          }
-        });
-        if (autoSelected > 0) {
-          if (arrearsNotice) arrearsNotice.classList.remove('hidden');
-          if (typeof showToast === 'function') {
-            showToast('Arrears-first rule: earlier unpaid/overdue month(s) were automatically selected so overdue balances are settled first.', 'info');
-          }
-        }
-      } else {
-        checkboxes.forEach(cb => {
-          if ((cb.dataset.periodKey || '') > targetKey && cb.checked) {
-            cb.checked = false;
-          }
-        });
-      }
-      refresh();
-    }
-
-    checkboxes.forEach(cb => cb.addEventListener('change', () => enforceArrearsOrder(cb)));
+    checkboxes.forEach(cb => cb.addEventListener('change', refresh));
     if (header) header.addEventListener('change', () => {
       checkboxes.forEach(cb => { cb.checked = header.checked; });
-      if (!header.checked && arrearsNotice) arrearsNotice.classList.add('hidden');
       refresh();
     });
     const selAll = document.getElementById('select-all');
@@ -408,7 +375,6 @@
     const clearAll = document.getElementById('clear-all');
     if (clearAll) clearAll.addEventListener('click', () => {
       checkboxes.forEach(cb => cb.checked = false);
-      if (arrearsNotice) arrearsNotice.classList.add('hidden');
       refresh();
     });
 

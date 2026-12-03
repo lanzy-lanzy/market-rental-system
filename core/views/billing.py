@@ -436,19 +436,6 @@ def billing_edit_modal(request, pk):
     return render(request, 'billing/_modal_form.html', {'form': form, 'is_add': False, 'billing': billing})
 
 
-def _earlier_outstanding_billings(tenant, target_billing):
-    """Return unpaid/overdue billings strictly older than ``target_billing``."""
-    return list(
-        Billing.objects.filter(tenant=tenant, balance__gt=0)
-        .exclude(status='Paid')
-        .filter(
-            Q(billing_year__lt=target_billing.billing_year)
-            | Q(billing_year=target_billing.billing_year, billing_month__lt=target_billing.billing_month)
-        )
-        .order_by('billing_year', 'billing_month', 'id')
-    )
-
-
 @collector_required
 @transaction.atomic
 def billing_collect(request, pk):
@@ -467,25 +454,9 @@ def billing_collect(request, pk):
         messages.info(request, 'This billing is already fully paid.')
         return redirect('billing_list')
 
-    earlier_unpaid = _earlier_outstanding_billings(billing.tenant, billing)
     from core.forms import QuickCollectForm
     if request.method == 'POST':
         form = QuickCollectForm(request.POST, billing=billing)
-        if earlier_unpaid:
-            periods = ', '.join(f'{b.billing_month:02d}/{b.billing_year}' for b in earlier_unpaid)
-            err_msg = (
-                f'Arrears-first rule: settle earlier unpaid/overdue period(s) ({periods}) '
-                f'before collecting {billing.billing_month:02d}/{billing.billing_year}.'
-            )
-            if is_htmx(request):
-                form.add_error(None, err_msg)
-                return render(
-                    request,
-                    'billing/_collect_modal.html',
-                    {'form': form, 'billing': billing, 'earlier_unpaid': earlier_unpaid},
-                )
-            messages.error(request, err_msg)
-            return redirect('billing_tenant_collect', tenant_pk=billing.tenant_id)
         if form.is_valid():
             amount = form.cleaned_data['amount_paid']
             # The amount alone decides the outcome: less than the balance is a
@@ -536,12 +507,12 @@ def billing_collect(request, pk):
             return redirect(receipt_print_url(payment, back='billing'))
         else:
             if is_htmx(request):
-                return render(request, 'billing/_collect_modal.html', {'form': form, 'billing': billing, 'earlier_unpaid': earlier_unpaid})
+                return render(request, 'billing/_collect_modal.html', {'form': form, 'billing': billing})
     else:
         from core.forms import QuickCollectForm
         form = QuickCollectForm(billing=billing)
 
-    return render(request, 'billing/_collect_modal.html', {'form': form, 'billing': billing, 'earlier_unpaid': earlier_unpaid})
+    return render(request, 'billing/_collect_modal.html', {'form': form, 'billing': billing})
 
 
 @collector_required
@@ -680,36 +651,14 @@ def billing_tenant_collect(request, tenant_pk):
 
             # Re-query with select_for_update inside the transaction so concurrent
             # collectors cannot settle the same month twice while this page loads.
-            all_outstanding = list(
-                Billing.objects.select_for_update()
-                .filter(tenant=tenant, balance__gt=0)
-                .exclude(status='Paid')
-                .order_by('billing_year', 'billing_month', 'id')
-            )
             billings_map = {
                 b.pk: b
-                for b in all_outstanding
-                if b.pk in selected_ids
+                for b in Billing.objects.select_for_update().filter(
+                    pk__in=selected_ids, tenant=tenant
+                )
             }
-            # Always settle oldest first so partials line up with the contract.
+            # Always settle selected months in chronological order.
             ordered = sorted(billings_map.values(), key=lambda b: (b.billing_year, b.billing_month, b.id))
-
-            if ordered:
-                latest_selected_period = max((b.billing_year, b.billing_month) for b in ordered)
-                skipped = [
-                    b for b in all_outstanding
-                    if b.pk not in selected_ids and (b.billing_year, b.billing_month) < latest_selected_period
-                ]
-                if skipped:
-                    skipped_periods = ', '.join(
-                        f'{b.billing_month:02d}/{b.billing_year}' for b in skipped
-                    )
-                    messages.error(
-                        request,
-                        f'Arrears-first rule: cannot skip earlier unpaid/overdue period(s) ({skipped_periods}). '
-                        f'Please select and settle earlier overdue balances first.',
-                    )
-                    return redirect('billing_tenant_collect', tenant_pk=tenant.pk)
 
             for billing in ordered:
                 if billing.status == 'Paid' or Decimal(str(billing.balance)) <= 0:
