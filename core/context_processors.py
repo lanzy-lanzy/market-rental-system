@@ -2,8 +2,8 @@
 
 from django.conf import settings
 
-from .models import SystemSetting
-from .permissions import MANAGEMENT_ROLES, get_user_role
+from .models import Notice, SystemSetting
+from .permissions import MANAGEMENT_ROLES, get_request_tenant, get_user_role
 
 
 def system_settings(request):
@@ -86,3 +86,25 @@ def static_version(request):
     except OSError:
         mtime = ""
     return {"STATIC_VERSION": mtime}
+
+
+def tenant_notifications(request):
+    """Expose unread in-app notice notifications for authenticated tenant users.
+
+    Performs zero queries for anonymous or non-tenant (staff/admin) users.
+    """
+    user = getattr(request, 'user', None)
+    if user is None or not user.is_authenticated or user.is_superuser:
+        return {'unread_notice_count': 0, 'recent_unread_notices': []}
+    if get_user_role(user) != 'tenant':
+        return {'unread_notice_count': 0, 'recent_unread_notices': []}
+    tenant = get_request_tenant(user)
+    if tenant is None:
+        return {'unread_notice_count': 0, 'recent_unread_notices': []}
+    unread_qs = Notice.objects.filter(tenant=tenant, is_read=False).order_by(
+        '-date_issued', '-created_at', '-id'
+    )
+    return {
+        'unread_notice_count': unread_qs.count(),
+        'recent_unread_notices': list(unread_qs[:5]),
+    }

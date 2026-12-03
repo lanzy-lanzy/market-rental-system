@@ -351,6 +351,8 @@ class Notice(models.Model):
     date_issued = models.DateField()
     is_served = models.BooleanField(default=False)
     served_date = models.DateField(null=True, blank=True)
+    is_read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True, blank=True)
     remarks = models.TextField(blank=True)
     content = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)

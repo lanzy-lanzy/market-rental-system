@@ -4,15 +4,17 @@
 # due dates and complete transaction history. All data is scoped to the Tenant
 # record linked to ``request.user``; there is no cross-tenant access.
 
-from django.shortcuts import render, redirect
+from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.core.paginator import Paginator
 from django.db.models import Sum, Q
+from django.utils import timezone
+from django.views.decorators.http import require_POST
 from datetime import date
 from decimal import Decimal
 
-from core.models import RentalContract, Billing, Payment, TenantLedger, AuditLog, Tenant
+from core.models import RentalContract, Billing, Payment, TenantLedger, AuditLog, Tenant, Notice
 from core.forms import TenantPasswordChangeForm
 from core.permissions import tenant_required, get_request_tenant
 
@@ -296,3 +298,116 @@ def tenant_portal_password(request):
         'form': form,
         'forcing': forcing,
     })
+
+
+@tenant_required
+def tenant_portal_notices(request):
+    """List all notices issued to the logged-in tenant (with All / Unread / Read filter)."""
+    tenant = get_request_tenant(request.user)
+    if not tenant:
+        tenant = _try_autolink(request, request.user)
+    if not tenant:
+        return _render_no_tenant(request)
+
+    if _must_change_password(request):
+        messages.info(request, 'Please set a new password before using your portal.')
+        return redirect('tenant_portal_password')
+
+    read_filter = (request.GET.get('filter') or 'all').strip().lower()
+    if read_filter not in {'all', 'unread', 'read'}:
+        read_filter = 'all'
+
+    base_qs = Notice.objects.filter(tenant=tenant).order_by('-date_issued', '-created_at', '-id')
+    total_count = base_qs.count()
+    unread_count = base_qs.filter(is_read=False).count()
+    read_count = total_count - unread_count
+
+    notices = base_qs
+    if read_filter == 'unread':
+        notices = notices.filter(is_read=False)
+    elif read_filter == 'read':
+        notices = notices.filter(is_read=True)
+
+    paginator = Paginator(notices, 10)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    return render(request, 'tenant_portal/notices.html', {
+        'tenant': tenant,
+        'page_obj': page_obj,
+        'read_filter': read_filter,
+        'total_count': total_count,
+        'unread_count': unread_count,
+        'read_count': read_count,
+    })
+
+
+@tenant_required
+def tenant_portal_notice_view(request, pk):
+    """Display full notice details to the owning tenant and automatically mark it as read."""
+    tenant = get_request_tenant(request.user)
+    if not tenant:
+        tenant = _try_autolink(request, request.user)
+    if not tenant:
+        return _render_no_tenant(request)
+
+    if _must_change_password(request):
+        messages.info(request, 'Please set a new password before using your portal.')
+        return redirect('tenant_portal_password')
+
+    # Strict tenant isolation: 404 if notice does not belong to this tenant.
+    notice = get_object_or_404(Notice, pk=pk, tenant=tenant)
+    if not notice.is_read:
+        notice.is_read = True
+        notice.read_at = timezone.now()
+        notice.save(update_fields=['is_read', 'read_at'])
+
+    return render(request, 'tenant_portal/notice_detail.html', {
+        'tenant': tenant,
+        'notice': notice,
+    })
+
+
+@tenant_required
+@require_POST
+def tenant_portal_notice_mark_read(request, pk):
+    """Mark a single notice belonging to the logged-in tenant as read."""
+    tenant = get_request_tenant(request.user)
+    if not tenant:
+        tenant = _try_autolink(request, request.user)
+    if not tenant:
+        return _render_no_tenant(request)
+
+    notice = get_object_or_404(Notice, pk=pk, tenant=tenant)
+    if not notice.is_read:
+        notice.is_read = True
+        notice.read_at = timezone.now()
+        notice.save(update_fields=['is_read', 'read_at'])
+        messages.success(request, f'Notice {notice.notice_number} marked as read.')
+
+    next_url = request.POST.get('next') or request.META.get('HTTP_REFERER')
+    if next_url and next_url.startswith('/'):
+        return redirect(next_url)
+    return redirect('tenant_portal_notices')
+
+
+@tenant_required
+@require_POST
+def tenant_portal_notices_mark_all_read(request):
+    """Mark all unread notices for the logged-in tenant as read."""
+    tenant = get_request_tenant(request.user)
+    if not tenant:
+        tenant = _try_autolink(request, request.user)
+    if not tenant:
+        return _render_no_tenant(request)
+
+    updated = Notice.objects.filter(tenant=tenant, is_read=False).update(
+        is_read=True,
+        read_at=timezone.now(),
+    )
+    if updated:
+        messages.success(request, f'Marked {updated} notice{"s" if updated != 1 else ""} as read.')
+
+    next_url = request.POST.get('next') or request.META.get('HTTP_REFERER')
+    if next_url and next_url.startswith('/'):
+        return redirect(next_url)
+    return redirect('tenant_portal_notices')

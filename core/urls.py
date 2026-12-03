@@ -55,7 +55,11 @@ from core.views.lookups import (
 )
 from core.views.audit import audit_log_list
 from core.views.users import user_list, user_add, user_edit, user_deactivate
-from core.views.tenant_portal import tenant_portal_dashboard, tenant_portal_history, tenant_portal_password
+from core.views.tenant_portal import (
+    tenant_portal_dashboard, tenant_portal_history, tenant_portal_password,
+    tenant_portal_notices, tenant_portal_notice_view,
+    tenant_portal_notice_mark_read, tenant_portal_notices_mark_all_read,
+)
 
 urlpatterns = [
     path('', landing_view, name='landing'),
@@ -65,6 +69,10 @@ urlpatterns = [
     path('portal/', tenant_portal_dashboard, name='tenant_portal'),
     path('portal/history/', tenant_portal_history, name='tenant_portal_history'),
     path('portal/password/', tenant_portal_password, name='tenant_portal_password'),
+    path('portal/notices/', tenant_portal_notices, name='tenant_portal_notices'),
+    path('portal/notices/mark-all-read/', tenant_portal_notices_mark_all_read, name='tenant_portal_notices_mark_all_read'),
+    path('portal/notices/<int:pk>/', tenant_portal_notice_view, name='tenant_portal_notice_view'),
+    path('portal/notices/<int:pk>/read/', tenant_portal_notice_mark_read, name='tenant_portal_notice_mark_read'),
 
     # Tenants
     path('tenants/', tenant_list, name='tenant_list'),

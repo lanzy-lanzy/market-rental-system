@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% block title %}{{ notice.notice_number }} — My Notices{% endblock %}
+{% block page_title %}Notice Details{% endblock %}
+{% block page_subtitle %}{{ notice.notice_type }} • {{ notice.notice_number }}{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-3xl space-y-5">
+
+  <!-- ══════════ Header ══════════ -->
+  <div class="page-head">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="badge {% if notice.notice_type == 'Final Demand' or notice.notice_type == 'Vacancy Notice' %}badge-red{% elif notice.notice_type == 'Overdue Notice' %}badge-gold{% else %}badge-blue{% endif %}">{{ notice.notice_type }}</span>
+        <span class="mono text-xs font-bold text-ink-muted">{{ notice.notice_number }}</span>
+        <span class="badge badge-muted">Read</span>
+      </div>
+      <p class="page-title mt-1.5">{{ notice.notice_type }}</p>
+      <p class="page-sub tabular-nums">Issued {{ notice.date_issued|date:"F d, Y" }}{% if notice.read_at %} • Read {{ notice.read_at|date:"M d, Y g:i A" }}{% endif %}</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="{% url 'notice_print' notice.pk %}" target="_blank" class="btn btn-ghost btn-sm">Print</a>
+      <a href="{% url 'notice_export_pdf' notice.pk %}" class="btn btn-gold btn-sm">Export PDF</a>
+      <a href="{% url 'tenant_portal_notices' %}" class="btn btn-primary btn-sm">Back to My Notices</a>
+    </div>
+  </div>
+
+  <!-- ══════════ Notice Document Card ══════════ -->
+  <div class="panel overflow-hidden">
+    <div class="panel-header">
+      <div>
+        <h3 class="panel-title">Official Notice</h3>
+        <p class="panel-subtitle">{{ system_settings.municipality_name|default:"Municipality" }} — {{ system_settings.market_name|default:"Public Market" }}</p>
+      </div>
+      <span class="text-xs font-semibold text-ink-muted tabular-nums">{{ notice.date_issued|date:"M d, Y" }}</span>
+    </div>
+    <div class="panel-body space-y-5">
+      <div class="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4 sm:grid-cols-3">
+        <div>
+          <p class="stat-label">Recipient</p>
+          <p class="mt-1 text-sm font-semibold text-ink">{{ notice.tenant.full_name }}</p>
+          <p class="mono text-xs text-ink-muted">{{ notice.tenant.tenant_id }}</p>
+        </div>
+        <div>
+          <p class="stat-label">Notice Number</p>
+          <p class="mt-1 mono text-sm font-semibold text-ink">{{ notice.notice_number }}</p>
+        </div>
+        <div>
+          <p class="stat-label">Delivery Status</p>
+          <p class="mt-1 text-sm font-semibold text-ink">
+            {% if notice.is_served %}Served{% if notice.served_date %} ({{ notice.served_date|date:"M d, Y" }}){% endif %}{% else %}Sent via Portal{% endif %}
+          </p>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        <p class="whitespace-pre-line text-sm leading-7 text-ink">{{ notice.content }}</p>
+      </div>
+
+      {% if notice.remarks %}
+      <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-4 py-3 text-xs text-ink-soft">
+        <span class="font-bold text-ink">Remarks:</span> {{ notice.remarks }}
+      </div>
+      {% endif %}
+    </div>
+    <div class="shimmer-line"></div>
+  </div>
+
+</div>
+{% endblock %}

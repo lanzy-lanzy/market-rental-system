@@ -68,6 +68,7 @@ TEMPLATES = [
                 "core.context_processors.user_roles",
                 "core.context_processors.stall_navigation",
                 "core.context_processors.static_version",
+                "core.context_processors.tenant_notifications",
             ],
         },
     },
