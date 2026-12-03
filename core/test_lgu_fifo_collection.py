@@ -136,18 +136,19 @@ class LguFifoCollectionTests(BillingFixtureMixin, TestCase):
         self.assertEqual(Payment.objects.count(), 0)
 
     def test_selected_checkbox_mode_still_works(self):
+        # Selecting the oldest outstanding month (Jan 2026) settles it cleanly.
         resp = self.client.post(self.url, {
             'collection_mode': 'selected',
-            'billing_ids': [str(self.billing_mar.pk)],
+            'billing_ids': [str(self.billing.pk)],
             'payment_method': 'Cash',
             'payment_date': date.today().isoformat(),
         })
         self.assertEqual(resp.status_code, 302)
-        self.billing_mar.refresh_from_db()
-        self.assertEqual(self.billing_mar.status, 'Paid')
-        self.assertEqual(self.billing_mar.balance, Decimal('0.00'))
         self.billing.refresh_from_db()
-        self.assertEqual(self.billing.status, 'Overdue')
+        self.assertEqual(self.billing.status, 'Paid')
+        self.assertEqual(self.billing.balance, Decimal('0.00'))
+        self.billing_feb.refresh_from_db()
+        self.assertEqual(self.billing_feb.status, 'Overdue')
 
     def test_fifo_rejects_partial_penalized_month_without_recording_any_payment(self):
         response = self.client.post(self.url, {

@@ -51,6 +51,7 @@
       <div><div class="border-t border-ink/40 pt-2 mt-12">Prepared by<br><span class="font-semibold text-ink">{{ user.get_full_name|default:user.username }}</span></div></div>
       <div><div class="border-t border-ink/40 pt-2 mt-12">Verified by<br><span class="font-semibold text-ink">Market Administrator</span></div></div>
     </div>
+    {% include 'includes/report_signatory.html' %}
     <p class="mt-6 text-center text-[10px] text-ink-muted">Generated {{ now|date:"F d, Y h:i A" }} • Computer-generated</p>
   </div>
 </body>

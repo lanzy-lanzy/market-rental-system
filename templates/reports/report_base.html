@@ -186,6 +186,13 @@
   <!-- ══════════ Report body — KPI tiles + data panel ══════════ -->
   {% block report_content %}{% endblock %}
 
+  <!-- ══════════ Signatory ══════════ -->
+  {% block report_signatory %}
+  <div class="panel px-5 py-5">
+    {% include 'includes/report_signatory.html' %}
+  </div>
+  {% endblock %}
+
   <!-- ══════════ Footer ══════════ -->
   {% block report_footer %}
   <div class="panel px-5 py-4 text-center">

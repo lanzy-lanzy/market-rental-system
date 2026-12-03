@@ -88,12 +88,16 @@
           <div>
             <p class="section-title">Step 1 — Review</p>
             <h3 class="mt-1 text-sm font-extrabold text-ink">Month-by-month breakdown</h3>
-            <p class="text-xs text-ink-muted">Unpaid previous months, including penalties, remain payable alongside current rent. Select current rent, overdue months, or both. Only selected months are charged; other balances remain unpaid. Bills with penalties require full remaining rent plus penalties. Partial payments are allowed only for bills without penalties.</p>
+            <p class="text-xs text-ink-muted">Arrears-first rule: unpaid/overdue previous months must be settled before newer months. Ticking a later month automatically selects all preceding unpaid months. Bills with penalties require full remaining rent plus penalties.</p>
           </div>
           <div class="flex items-center gap-2">
             <button type="button" id="select-all" class="btn btn-ghost btn-sm">Select all outstanding</button>
             <button type="button" id="clear-all" class="btn btn-ghost btn-sm">Clear</button>
           </div>
+        </div>
+        <div id="arrears-auto-notice" class="alert alert-info mt-3 hidden text-xs">
+          <span class="font-bold">Arrears-first rule:</span>
+          <span class="flex-1">Earlier unpaid/overdue month(s) were automatically selected so overdue balances are settled first.</span>
         </div>
       </div>
 
@@ -120,13 +124,18 @@
             <tr>
               <td class="text-center">
                 {% if billing.balance > 0 and billing.status != 'Paid' %}
-                <input type="checkbox" name="billing_ids" value="{{ billing.id }}" data-balance="{{ billing.balance|floatformat:2 }}" data-penalty="{{ billing.penalty_amount|floatformat:2 }}" data-period="{{ billing.billing_month|stringformat:'02d' }}/{{ billing.billing_year }}" data-stall="{{ billing.stall.stall_number }}" class="row-select h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--brand-700)]">
+                <input type="checkbox" name="billing_ids" value="{{ billing.id }}" data-balance="{{ billing.balance|floatformat:2 }}" data-penalty="{{ billing.penalty_amount|floatformat:2 }}" data-period="{{ billing.billing_month|stringformat:'02d' }}/{{ billing.billing_year }}" data-period-key="{{ billing.billing_year }}-{{ billing.billing_month|stringformat:'02d' }}" data-stall="{{ billing.stall.stall_number }}" class="row-select h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--brand-700)]">
                 {% else %}
                 <span class="inline-flex h-4 w-4 items-center justify-center rounded bg-[var(--brand-tint-strong)] brand-text"><svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></span>
                 {% endif %}
               </td>
               <td class="whitespace-nowrap">
-                <span class="badge badge-gold tabular-nums">{{ billing.billing_month|stringformat:"02d" }}/{{ billing.billing_year }}</span>
+                <div class="flex items-center gap-1.5">
+                  <span class="badge badge-gold tabular-nums">{{ billing.billing_month|stringformat:"02d" }}/{{ billing.billing_year }}</span>
+                  {% if earliest_period and billing.balance > 0 and billing.status != 'Paid' and billing.billing_year == earliest_period.0 and billing.billing_month == earliest_period.1 %}
+                  <span class="badge badge-danger text-[10px]">Pay First</span>
+                  {% endif %}
+                </div>
               </td>
               <td class="whitespace-nowrap"><span class="badge badge-muted mono">{{ billing.stall.stall_number }}</span></td>
               <td class="whitespace-nowrap text-sm font-medium text-ink num">₱{{ billing.rental_amount|floatformat:2|intcomma }}</td>
@@ -213,7 +222,7 @@
           </div>
           <div>
             <label class="field-label">Payment Date</label>
-            <input type="date" name="payment_date" value="{{ today|date:'Y-m-d' }}" required class="field w-full">
+            <input type="date" name="payment_date" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required class="field w-full">
           </div>
           <div>
             <label class="field-label">Remarks <span class="text-ink-muted font-normal">(optional)</span></label>
@@ -363,15 +372,48 @@
       });
     }
 
-    checkboxes.forEach(cb => cb.addEventListener('change', refresh));
+    const arrearsNotice = document.getElementById('arrears-auto-notice');
+
+    function enforceArrearsOrder(changedCb) {
+      const targetKey = changedCb.dataset.periodKey || '';
+      if (changedCb.checked) {
+        let autoSelected = 0;
+        checkboxes.forEach(cb => {
+          if ((cb.dataset.periodKey || '') < targetKey && !cb.checked) {
+            cb.checked = true;
+            autoSelected++;
+          }
+        });
+        if (autoSelected > 0) {
+          if (arrearsNotice) arrearsNotice.classList.remove('hidden');
+          if (typeof showToast === 'function') {
+            showToast('Arrears-first rule: earlier unpaid/overdue month(s) were automatically selected so overdue balances are settled first.', 'info');
+          }
+        }
+      } else {
+        checkboxes.forEach(cb => {
+          if ((cb.dataset.periodKey || '') > targetKey && cb.checked) {
+            cb.checked = false;
+          }
+        });
+      }
+      refresh();
+    }
+
+    checkboxes.forEach(cb => cb.addEventListener('change', () => enforceArrearsOrder(cb)));
     if (header) header.addEventListener('change', () => {
       checkboxes.forEach(cb => { cb.checked = header.checked; });
+      if (!header.checked && arrearsNotice) arrearsNotice.classList.add('hidden');
       refresh();
     });
     const selAll = document.getElementById('select-all');
     if (selAll) selAll.addEventListener('click', () => { checkboxes.forEach(cb => cb.checked = true); refresh(); });
     const clearAll = document.getElementById('clear-all');
-    if (clearAll) clearAll.addEventListener('click', () => { checkboxes.forEach(cb => cb.checked = false); refresh(); });
+    if (clearAll) clearAll.addEventListener('click', () => {
+      checkboxes.forEach(cb => cb.checked = false);
+      if (arrearsNotice) arrearsNotice.classList.add('hidden');
+      refresh();
+    });
 
     const form = document.getElementById('batch-collect-form');
     form.addEventListener('submit', function (e) {

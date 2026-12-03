@@ -55,6 +55,7 @@
       </table>
     </div>
     <div class="mt-8 grid grid-cols-2 gap-8 text-center text-xs"><div class="border-t border-gray-400 pt-2 mt-12">Prepared by<br><span class="font-semibold">{{ user.get_full_name|default:user.username }}</span></div><div class="border-t border-gray-400 pt-2 mt-12">Verified by<br><span class="font-semibold">Market Administrator</span></div></div>
+    {% include 'includes/report_signatory.html' %}
   </div>
 </body>
 </html>

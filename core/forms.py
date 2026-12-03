@@ -7,6 +7,7 @@ from django.contrib.auth.forms import UserCreationForm as BaseUserCreationForm
 from django.contrib.auth.forms import PasswordChangeForm as BasePasswordChangeForm
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
 from .models import (
     UserProfile, Tenant, Stall, MarketSection, StallType,
@@ -553,12 +554,22 @@ class PaymentForm(forms.ModelForm):
             'remarks': forms.Textarea(attrs={'class': TW_TEXTAREA, 'rows': 3, 'placeholder': 'Optional remarks'}),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['payment_date'].widget.attrs['max'] = date.today().isoformat()
+
     def save(self, commit=True):
         instance = super().save(commit=False)
         instance.discount = 0
         if commit:
             instance.save()
         return instance
+
+    def clean_payment_date(self):
+        pay_date = self.cleaned_data.get('payment_date')
+        if pay_date and pay_date > date.today():
+            raise forms.ValidationError('Payment date cannot be in the future (advance payment dates are not allowed).')
+        return pay_date
 
     def clean(self):
         cleaned = super().clean()
@@ -570,6 +581,21 @@ class PaymentForm(forms.ModelForm):
             raise forms.ValidationError('Selected billing does not belong to the selected tenant.')
         if billing and stall and billing.stall_id != stall.id:
             raise forms.ValidationError('Selected billing does not belong to the selected stall.')
+        # Arrears-first: do not allow paying a newer month while earlier unpaid/overdue months exist.
+        if billing and not self.instance.pk and cleaned.get('status') not in ('Void', 'Cancelled'):
+            earlier = Billing.objects.filter(
+                tenant=billing.tenant,
+                balance__gt=0,
+            ).exclude(status='Paid').filter(
+                Q(billing_year__lt=billing.billing_year)
+                | Q(billing_year=billing.billing_year, billing_month__lt=billing.billing_month)
+            ).order_by('billing_year', 'billing_month', 'id')
+            if earlier.exists():
+                periods = ', '.join(f'{b.billing_month:02d}/{b.billing_year}' for b in earlier)
+                self.add_error(
+                    'billing',
+                    f'Arrears-first rule: settle earlier unpaid/overdue period(s) ({periods}) before paying {billing.billing_month:02d}/{billing.billing_year}.',
+                )
         # Auto total_amount_due if billing present
         if billing and not cleaned.get('total_amount_due'):
             cleaned['total_amount_due'] = billing.total_due
@@ -862,14 +888,20 @@ class QuickCollectForm(forms.Form):
     def __init__(self, *args, billing=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.billing = billing
+        self.fields['payment_date'].widget.attrs['max'] = date.today().isoformat()
         if billing and billing.penalty_amount > 0:
             self.fields['amount_paid'].widget.attrs.update({'readonly': True, 'min': str(billing.balance), 'max': str(billing.balance)})
             self.fields['amount_paid'].help_text = 'Full remaining rent plus penalties is required.'
         if billing and not self.is_bound:
             # Default amount to outstanding balance
             self.fields['amount_paid'].initial = billing.balance if billing.balance > 0 else billing.total_due
-            from datetime import date
             self.fields['payment_date'].initial = date.today()
+
+    def clean_payment_date(self):
+        pay_date = self.cleaned_data.get('payment_date')
+        if pay_date and pay_date > date.today():
+            raise forms.ValidationError('Payment date cannot be in the future (advance payment dates are not allowed).')
+        return pay_date
 
     def clean_amount_paid(self):
         amt = self.cleaned_data.get('amount_paid')
