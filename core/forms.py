@@ -613,20 +613,18 @@ class PaymentForm(forms.ModelForm):
             cleaned['total_amount_due'] = billing.total_due
         amount_paid = cleaned.get('amount_paid')
         if billing and amount_paid is not None and cleaned.get('status') not in ('Void', 'Cancelled'):
-            from core.helpers import refresh_tenant_accounts, validate_penalty_full_payment
+            from core.helpers import refresh_tenant_accounts
             refresh_tenant_accounts(billing.tenant, today=cleaned.get('payment_date'))
             billing.refresh_from_db()
             remaining = Decimal(billing.balance)
             if self.instance.pk and self.instance.billing_id == billing.pk and self.instance.status in ('Paid', 'Partial'):
                 remaining += Decimal(self.instance.amount_paid)
-            if amount_paid > remaining:
+            if amount_paid <= 0:
+                self.add_error('amount_paid', 'Amount must be greater than 0.')
+            elif amount_paid > remaining:
                 self.add_error('amount_paid', f'Amount exceeds outstanding balance ₱{remaining:.2f}.')
-            try:
-                validate_penalty_full_payment(billing, amount_paid, remaining=remaining)
-            except ValidationError as error:
-                self.add_error('amount_paid', error)
-            if billing.penalty_amount > 0:
-                cleaned['status'] = 'Paid'
+            else:
+                cleaned['status'] = 'Paid' if amount_paid >= remaining else 'Partial'
             cleaned['rental_amount'] = billing.rental_amount
             cleaned['penalty_amount'] = billing.penalty_amount
             cleaned['total_amount_due'] = billing.total_due
@@ -912,9 +910,9 @@ class QuickCollectForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.billing = billing
         self.fields['payment_date'].widget.attrs['max'] = date.today().isoformat()
-        if billing and billing.penalty_amount > 0:
-            self.fields['amount_paid'].widget.attrs.update({'readonly': True, 'min': str(billing.balance), 'max': str(billing.balance)})
-            self.fields['amount_paid'].help_text = 'Full remaining rent plus penalties is required.'
+        if billing:
+            self.fields['amount_paid'].widget.attrs.update({'min': '0.01', 'max': str(billing.balance)})
+            self.fields['amount_paid'].help_text = 'Enter the full remaining balance or any partial amount.'
         if billing and not self.is_bound:
             # Default amount to outstanding balance
             self.fields['amount_paid'].initial = billing.balance if billing.balance > 0 else billing.total_due
@@ -931,8 +929,6 @@ class QuickCollectForm(forms.Form):
         if self.billing:
             if amt is None or amt <= 0:
                 raise forms.ValidationError('Amount must be greater than 0.')
-            from core.helpers import validate_penalty_full_payment
-            validate_penalty_full_payment(self.billing, amt)
             # Reject amounts greater than the remaining bill.
             if amt > self.billing.balance + Decimal('0.01'):
                 raise forms.ValidationError(f'Amount exceeds outstanding balance ₱{self.billing.balance:.2f}. Collect only the remaining balance.')

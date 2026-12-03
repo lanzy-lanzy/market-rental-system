@@ -370,8 +370,6 @@ def record_payment(*, tenant, billing, amount, payment_date, payment_method='Cas
     locked = Billing.objects.select_for_update().get(pk=billing.pk)
     pre_balance = Decimal(locked.balance or 0)
 
-    validate_penalty_full_payment(locked, amount)
-
     payment = None
     for attempt in range(5):
         try:
@@ -764,10 +762,5 @@ def describe_billing_penalty(billing, settings=None):
 
 
 def validate_penalty_full_payment(billing, amount, remaining=None):
-    """A bill carrying penalties must be settled in full, including remaining rent."""
-    required = Decimal(billing.balance if remaining is None else remaining)
-    if Decimal(billing.penalty_amount or 0) > 0 and Decimal(amount) < required:
-        raise ValidationError(
-            f'This bill has a penalty. Full payment of ₱{required:.2f} is required '
-            '(remaining rent plus penalties). Partial payments are not accepted.'
-        )
+    """Partial payments are permitted for all bills, including penalized/overdue bills."""
+    return None

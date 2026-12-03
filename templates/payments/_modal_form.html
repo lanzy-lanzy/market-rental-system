@@ -76,7 +76,7 @@
       <div>
         <label class="field-label">Amount Paid (&#8369;)</label>
         {{ form.amount_paid }}
-          <p class="mt-1 text-xs text-ink-muted">If the bill has a penalty, pay the full remaining rent plus penalties. Partial payment is not accepted for penalized bills.</p>
+          <p class="mt-1 text-xs text-ink-muted">Enter the full remaining balance or any partial amount. Multiple partial payments may be recorded until settled.</p>
         {% if form.amount_paid.errors %}<p class="field-error">{{ form.amount_paid.errors.0 }}</p>{% endif %}
       </div>
       <div>

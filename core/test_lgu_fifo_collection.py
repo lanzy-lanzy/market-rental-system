@@ -150,11 +150,17 @@ class LguFifoCollectionTests(BillingFixtureMixin, TestCase):
         self.billing_feb.refresh_from_db()
         self.assertEqual(self.billing_feb.status, 'Overdue')
 
-    def test_fifo_rejects_partial_penalized_month_without_recording_any_payment(self):
+    def test_fifo_allows_partial_payment_on_penalized_month(self):
+        # Tender 170.00: settles Jan (120.00 full) + applies 50.00 partial to penalized Feb (110.00)
         response = self.client.post(self.url, {
             'collection_mode': 'fifo', 'amount_tendered': '170.00',
             'payment_method': 'Cash', 'payment_date': date.today().isoformat(),
         })
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(Payment.objects.count(), 0)
-        self.assertTrue(any('Full payment' in str(message) for message in get_messages(response.wsgi_request)))
+        self.assertEqual(Payment.objects.count(), 2)
+        self.billing.refresh_from_db()
+        self.billing_feb.refresh_from_db()
+        self.assertEqual(self.billing.status, 'Paid')
+        self.assertEqual(self.billing_feb.status, 'Partial')
+        self.assertEqual(self.billing_feb.amount_paid, Decimal('50.00'))
+        self.assertEqual(self.billing_feb.balance, Decimal('60.00'))

@@ -49,26 +49,27 @@
       </div>
     </div>
     {% endif %}
-    {% if billing.penalty_amount > 0 %}<p class="alert alert-warning mt-3">This bill has penalties. Pay the full remaining rent plus penalties: <strong>₱{{ billing.balance|floatformat:2|intcomma }}</strong>. Partial payment is not accepted.</p>{% endif %}
     <form hx-post="{% url 'billing_collect' billing.id %}" hx-target="#modal-content" hx-swap="innerHTML" class="mt-5 space-y-4">
       {% csrf_token %}
       {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors.0 }}</div>{% endif %}
 
       <div>
-        <label class="field-label">Amount Paid <span class="text-red-500">*</span></label>
+        <label class="field-label">Amount Paid <span class="text-red-500">*</span> <span class="font-normal text-ink-muted">(full balance or any partial amount)</span></label>
         <div class="relative mt-1.5">
           <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted font-bold select-none">₱</span>
           {{ form.amount_paid }}
         </div>
         {% if form.amount_paid.errors %}<p class="field-error">{{ form.amount_paid.errors.0 }}</p>{% endif %}
-        <p class="mt-1.5 flex items-center justify-between text-xs">
+        <p class="mt-1.5 flex items-center justify-between gap-2 text-xs">
           <span class="text-ink-muted">Balance: ₱{{ billing.balance|floatformat:2|intcomma }}</span>
-          <button type="button" id="fill-full" class="font-bold text-emerald-700 hover:underline">Fill full amount</button>
+          <span class="flex items-center gap-3">
+            <button type="button" id="fill-half" class="font-semibold text-ink-soft hover:underline">50% partial</button>
+            <button type="button" id="fill-full" class="font-bold text-emerald-700 hover:underline">Fill full amount</button>
+          </span>
         </p>
         <!-- Auto-detected settlement state, driven purely by the entered amount -->
         <div id="collect-outcome"
              data-balance="{{ billing.balance|floatformat:2 }}"
-             data-full-required="{% if billing.penalty_amount > 0 %}true{% else %}false{% endif %}"
              data-amount-input="{{ form.amount_paid.id_for_label }}"
              class="mt-2 rounded-xl border border-emerald-900/10 bg-white/60 px-3 py-2 text-xs font-bold text-ink-muted"></div>
       </div>
@@ -121,14 +122,10 @@
           cls = 'border-emerald-300/40 bg-emerald-50 text-emerald-800';
           label = 'Full payment';
           note = 'Billing will be marked <span class="font-extrabold">Paid</span>.';
-        } else if (box.dataset.fullRequired === 'true') {
-          cls = 'border-red-300 bg-red-50 text-red-700';
-          label = 'Full payment required';
-          note = 'Pay ' + peso(balance) + ' including penalties. Partial payment is not accepted.';
         } else {
           cls = 'border-gold-400/60 bg-gold-50 text-gold-800';
           label = 'Partial payment';
-          note = peso(balance - value) + ' will remain as balance (<span class="font-extrabold">Partial</span>).';
+          note = peso(balance - value) + ' will remain as balance (<span class="font-extrabold">Partially Paid</span>).';
         }
         box.className = 'mt-2 rounded-xl border px-3 py-2 text-xs font-bold ' + cls;
         box.innerHTML = '<span class="uppercase tracking-wider">' + label + '</span> — ' + note;
@@ -140,6 +137,14 @@
         refresh();
         input.focus();
       });
+      const halfBtn = document.getElementById('fill-half');
+      if (halfBtn) {
+        halfBtn.addEventListener('click', function () {
+          input.value = (Math.round((balance / 2) * 100) / 100).toFixed(2);
+          refresh();
+          input.focus();
+        });
+      }
       refresh();
     })();
     </script>

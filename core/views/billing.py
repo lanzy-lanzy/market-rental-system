@@ -645,20 +645,6 @@ def billing_tenant_collect(request, tenant_pk):
                 .exclude(status='Paid')
                 .order_by('billing_year', 'billing_month', 'id')
             )
-            # Validate the complete allocation before creating any receipts.
-            from core.helpers import validate_penalty_full_payment
-            from django.core.exceptions import ValidationError
-            cash_to_check = amount_tendered
-            for bill in ordered:
-                if cash_to_check <= 0:
-                    break
-                allocation = min(cash_to_check, Decimal(bill.balance))
-                try:
-                    validate_penalty_full_payment(bill, allocation)
-                except ValidationError as error:
-                    messages.error(request, f'{bill.billing_month:02d}/{bill.billing_year}: {error.messages[0]} No payments were recorded. Choose months to settle in full.')
-                    return redirect('billing_tenant_collect', tenant_pk=tenant.pk)
-                cash_to_check -= allocation
             remaining_cash = amount_tendered
             for billing in ordered:
                 if remaining_cash <= 0:

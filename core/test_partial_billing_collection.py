@@ -132,3 +132,119 @@ class PartialBillingAndCollectionTests(BillingFixtureMixin, TestCase):
         self.assertEqual(self.billing.status, 'Paid')
         self.assertEqual(self.billing.balance, Decimal('0.00'))
         self.assertEqual(self.contract.status, 'For Renewal')
+
+    def test_htmx_collect_modal_accepts_multiple_partials_even_with_penalty(self):
+        # Penalized overdue bill (100 rent + 20 penalty = 120 due) must still allow partial payments in modal
+        self.billing.due_date = date.today() - timedelta(days=20)
+        self.billing.penalty_amount = Decimal('20.00')
+        self.billing.total_due = Decimal('120.00')
+        self.billing.balance = Decimal('120.00')
+        self.billing.status = 'Overdue'
+        self.billing.save()
+
+        modal_url = reverse('billing_collect', args=[self.billing.pk])
+        today_str = date.today().isoformat()
+
+        # GET modal: amount_paid must be editable (not readonly)
+        get_resp = self.client.get(modal_url, headers={'hx-request': 'true'})
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertNotContains(get_resp, 'readonly')
+        self.assertNotContains(get_resp, 'Partial payment is not accepted')
+
+        # HTMX POST partial #1: 40.00 -> Partial (balance 80.00)
+        post1 = self.client.post(modal_url, {
+            'amount_paid': '40.00',
+            'payment_method': 'Cash',
+            'payment_date': today_str,
+            'remarks': 'Modal partial 1',
+        }, headers={'hx-request': 'true'})
+        self.assertEqual(post1.status_code, 200)
+        self.assertIn('location.href =', post1.content.decode())
+        self.billing.refresh_from_db()
+        self.assertEqual(self.billing.status, 'Partial')
+        self.assertEqual(self.billing.amount_paid, Decimal('40.00'))
+        self.assertEqual(self.billing.balance, Decimal('80.00'))
+
+        # HTMX POST partial #2: 30.00 -> still Partial (balance 50.00)
+        post2 = self.client.post(modal_url, {
+            'amount_paid': '30.00',
+            'payment_method': 'GCash',
+            'payment_date': today_str,
+            'remarks': 'Modal partial 2',
+        }, headers={'hx-request': 'true'})
+        self.assertEqual(post2.status_code, 200)
+        self.assertIn('location.href =', post2.content.decode())
+        self.billing.refresh_from_db()
+        self.assertEqual(self.billing.status, 'Partial')
+        self.assertEqual(self.billing.amount_paid, Decimal('70.00'))
+        self.assertEqual(self.billing.balance, Decimal('50.00'))
+
+        # HTMX POST final partial #3: 50.00 -> Paid (balance 0.00)
+        post3 = self.client.post(modal_url, {
+            'amount_paid': '50.00',
+            'payment_method': 'Cash',
+            'payment_date': today_str,
+            'remarks': 'Modal final settlement',
+        }, headers={'hx-request': 'true'})
+        self.assertEqual(post3.status_code, 200)
+        self.assertIn('location.href =', post3.content.decode())
+        self.billing.refresh_from_db()
+        self.assertEqual(self.billing.status, 'Paid')
+        self.assertEqual(self.billing.balance, Decimal('0.00'))
+        self.assertEqual(Payment.objects.filter(billing=self.billing).count(), 3)
+
+    def test_htmx_payment_add_modal_accepts_multiple_partials_even_with_penalty(self):
+        self.billing.due_date = date.today() - timedelta(days=20)
+        self.billing.penalty_amount = Decimal('20.00')
+        self.billing.total_due = Decimal('120.00')
+        self.billing.balance = Decimal('120.00')
+        self.billing.status = 'Overdue'
+        self.billing.save()
+
+        modal_url = reverse('payment_add_modal')
+        today_str = date.today().isoformat()
+
+        get_resp = self.client.get(modal_url, headers={'hx-request': 'true'})
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertNotContains(get_resp, 'Partial payment is not accepted')
+
+        def post_partial(amount, remark):
+            return self.client.post(modal_url, {
+                'tenant': self.tenant.pk,
+                'stall': self.stall.pk,
+                'billing': self.billing.pk,
+                'billing_month': self.billing.billing_month,
+                'billing_year': self.billing.billing_year,
+                'rental_amount': '100.00',
+                'penalty_amount': '20.00',
+                'total_amount_due': '120.00',
+                'amount_paid': amount,
+                'payment_date': today_str,
+                'payment_method': 'Cash',
+                'official_receipt_no': '',
+                'collected_by': self.collector.pk,
+                'status': 'Partial',
+                'remarks': remark,
+            }, headers={'hx-request': 'true'})
+
+        r1 = post_partial('50.00', 'Pay modal 1')
+        self.assertEqual(r1.status_code, 200)
+        self.assertIn('location.href =', r1.content.decode())
+        self.billing.refresh_from_db()
+        self.assertEqual(self.billing.status, 'Partial')
+        self.assertEqual(self.billing.balance, Decimal('70.00'))
+
+        r2 = post_partial('30.00', 'Pay modal 2')
+        self.assertEqual(r2.status_code, 200)
+        self.assertIn('location.href =', r2.content.decode())
+        self.billing.refresh_from_db()
+        self.assertEqual(self.billing.status, 'Partial')
+        self.assertEqual(self.billing.balance, Decimal('40.00'))
+
+        r3 = post_partial('40.00', 'Pay modal final')
+        self.assertEqual(r3.status_code, 200)
+        self.assertIn('location.href =', r3.content.decode())
+        self.billing.refresh_from_db()
+        self.assertEqual(self.billing.status, 'Paid')
+        self.assertEqual(self.billing.balance, Decimal('0.00'))
+        self.assertEqual(Payment.objects.filter(billing=self.billing).count(), 3)
