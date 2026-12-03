@@ -95,6 +95,135 @@ def _parse_optional_int(value, min_val=None, max_val=None):
     return num
 
 
+def _group_billings_by_tenant(billings_qs, sort_by='balance_desc'):
+    """Aggregate filtered Billing rows by tenant so each tenant appears once.
+
+    Returns ``(grouped_rows, totals)`` where each row summarizes the tenant's
+    stalls, sections, billing periods, rent, penalty, total due, paid, balance,
+    earliest due date, and rolled-up status.
+    """
+    two_dp = Decimal('0.01')
+    buckets = {}
+
+    for billing in billings_qs:
+        tid = billing.tenant_id
+        bucket = buckets.get(tid)
+        if bucket is None:
+            bucket = {
+                'tenant': billing.tenant,
+                'stalls': set(),
+                'sections': set(),
+                'periods': set(),
+                'statuses': set(),
+                'billing_ids': [],
+                'bill_count': 0,
+                'earliest_due_date': billing.due_date,
+                'rental_amount': Decimal('0.00'),
+                'penalty_amount': Decimal('0.00'),
+                'total_due': Decimal('0.00'),
+                'amount_paid': Decimal('0.00'),
+                'balance': Decimal('0.00'),
+            }
+            buckets[tid] = bucket
+
+        bucket['billing_ids'].append(billing.pk)
+        bucket['bill_count'] += 1
+        if billing.stall_id:
+            bucket['stalls'].add(billing.stall.stall_number)
+            if billing.stall.section_id:
+                bucket['sections'].add(billing.stall.section.name)
+        bucket['periods'].add((billing.billing_year, billing.billing_month))
+        if billing.status:
+            bucket['statuses'].add(billing.status)
+        if billing.due_date and (
+            bucket['earliest_due_date'] is None or billing.due_date < bucket['earliest_due_date']
+        ):
+            bucket['earliest_due_date'] = billing.due_date
+
+        bucket['rental_amount'] += Decimal(billing.rental_amount or 0)
+        bucket['penalty_amount'] += Decimal(billing.penalty_amount or 0)
+        bucket['total_due'] += Decimal(billing.total_due or 0)
+        bucket['amount_paid'] += Decimal(billing.amount_paid or 0)
+        bucket['balance'] += Decimal(billing.balance or 0)
+
+    grouped_rows = []
+    total_rental = Decimal('0.00')
+    total_penalty = Decimal('0.00')
+    total_due = Decimal('0.00')
+    total_collected = Decimal('0.00')
+    total_balance = Decimal('0.00')
+    total_bills = 0
+
+    for bucket in buckets.values():
+        statuses = bucket['statuses']
+        balance = bucket['balance'].quantize(two_dp)
+        amount_paid = bucket['amount_paid'].quantize(two_dp)
+
+        if 'Overdue' in statuses:
+            agg_status = 'Overdue'
+        elif 'Partial' in statuses or (amount_paid > 0 and balance > 0):
+            agg_status = 'Partial'
+        elif balance > 0 or 'Unpaid' in statuses:
+            agg_status = 'Unpaid'
+        else:
+            agg_status = 'Paid'
+
+        sorted_periods = sorted(bucket['periods'])
+        if not sorted_periods:
+            periods_display = '—'
+        elif len(sorted_periods) == 1:
+            y, m = sorted_periods[0]
+            periods_display = f'{m:02d}/{y}'
+        else:
+            y1, m1 = sorted_periods[0]
+            y2, m2 = sorted_periods[-1]
+            periods_display = f'{m1:02d}/{y1} – {m2:02d}/{y2}'
+
+        row = {
+            'tenant': bucket['tenant'],
+            'stalls_display': ', '.join(sorted(bucket['stalls'])) or '—',
+            'sections_display': ', '.join(sorted(bucket['sections'])) or '—',
+            'periods_display': periods_display,
+            'bill_count': bucket['bill_count'],
+            'billing_ids': bucket['billing_ids'],
+            'earliest_due_date': bucket['earliest_due_date'],
+            'rental_amount': bucket['rental_amount'].quantize(two_dp),
+            'penalty_amount': bucket['penalty_amount'].quantize(two_dp),
+            'total_due': bucket['total_due'].quantize(two_dp),
+            'amount_paid': amount_paid,
+            'balance': balance,
+            'status': agg_status,
+        }
+        grouped_rows.append(row)
+
+        total_rental += row['rental_amount']
+        total_penalty += row['penalty_amount']
+        total_due += row['total_due']
+        total_collected += row['amount_paid']
+        total_balance += row['balance']
+        total_bills += row['bill_count']
+
+    if sort_by == 'name':
+        grouped_rows.sort(
+            key=lambda r: ((r['tenant'].full_name or '').lower(), r['tenant'].tenant_id or '')
+        )
+    else:
+        grouped_rows.sort(
+            key=lambda r: (-r['balance'], (r['tenant'].full_name or '').lower(), r['tenant'].tenant_id or '')
+        )
+
+    totals = {
+        'total_rental': total_rental,
+        'total_penalty': total_penalty,
+        'total_due': total_due,
+        'total_collected': total_collected,
+        'total_balance': total_balance,
+        'tenant_count': len(grouped_rows),
+        'total_bills': total_bills,
+    }
+    return grouped_rows, totals
+
+
 def get_date_range(request):
     date_from = request.GET.get('date_from')
     date_to = request.GET.get('date_to')
@@ -399,24 +528,11 @@ def report_paid_tenants(request):
     ).select_related('tenant', 'stall', 'stall__section')
     billings = _apply_billing_status_filter(billings, status_filter, default_mode='paid')
     billings = _apply_billing_search_filter(billings, search_query)
-    billings = billings.order_by('tenant__full_name', 'stall__stall_number')
 
-    paginator = Paginator(billings, 50)
+    grouped_rows, totals = _group_billings_by_tenant(billings, sort_by='name')
+
+    paginator = Paginator(grouped_rows, 50)
     page_obj = paginator.get_page(request.GET.get('page'))
-
-    aggregates = billings.aggregate(
-        total_rental=Sum('rental_amount'),
-        total_penalty=Sum('penalty_amount'),
-        total_due=Sum('total_due'),
-        total_collected=Sum('amount_paid'),
-        total_balance=Sum('balance'),
-    )
-    total_rental = aggregates['total_rental'] or 0
-    total_penalty = aggregates['total_penalty'] or 0
-    total_due = aggregates['total_due'] or 0
-    total_collected = aggregates['total_collected'] or 0
-    total_balance = aggregates['total_balance'] or 0
-    total_count = billings.count()
 
     context = {
         'page_obj': page_obj,
@@ -428,12 +544,13 @@ def report_paid_tenants(request):
         'search_query': search_query,
         'export_report_key': 'paid',
         'report_url_name': 'report_paid_tenants',
-        'total_rental': total_rental,
-        'total_penalty': total_penalty,
-        'total_due': total_due,
-        'total_collected': total_collected,
-        'total_balance': total_balance,
-        'total_count': total_count,
+        'total_rental': totals['total_rental'],
+        'total_penalty': totals['total_penalty'],
+        'total_due': totals['total_due'],
+        'total_collected': totals['total_collected'],
+        'total_balance': totals['total_balance'],
+        'total_count': totals['tenant_count'],
+        'total_bills': totals['total_bills'],
         'report_type': 'Paid Tenants Report',
         'pagination_target': 'report-tenants-wrapper',
     }
@@ -453,25 +570,11 @@ def report_unpaid_tenants(request):
     ).select_related('tenant', 'stall', 'stall__section')
     billings = _apply_billing_status_filter(billings, status_filter, default_mode='outstanding')
     billings = _apply_billing_search_filter(billings, search_query)
-    billings = billings.order_by('-balance', 'tenant__full_name')
 
-    paginator = Paginator(billings, 50)
+    grouped_rows, totals = _group_billings_by_tenant(billings, sort_by='balance_desc')
+
+    paginator = Paginator(grouped_rows, 50)
     page_obj = paginator.get_page(request.GET.get('page'))
-
-    aggregates = billings.aggregate(
-        total_rental=Sum('rental_amount'),
-        total_penalty=Sum('penalty_amount'),
-        total_due=Sum('total_due'),
-        total_collected=Sum('amount_paid'),
-        total_balance=Sum('balance'),
-    )
-    total_rental = aggregates['total_rental'] or 0
-    total_penalty = aggregates['total_penalty'] or 0
-    total_due = aggregates['total_due'] or 0
-    total_collected = aggregates['total_collected'] or 0
-    total_balance = aggregates['total_balance'] or 0
-    total_unpaid = total_balance
-    total_count = billings.count()
 
     context = {
         'page_obj': page_obj,
@@ -483,13 +586,14 @@ def report_unpaid_tenants(request):
         'search_query': search_query,
         'export_report_key': 'unpaid',
         'report_url_name': 'report_unpaid_tenants',
-        'total_rental': total_rental,
-        'total_penalty': total_penalty,
-        'total_due': total_due,
-        'total_collected': total_collected,
-        'total_balance': total_balance,
-        'total_unpaid': total_unpaid,
-        'total_count': total_count,
+        'total_rental': totals['total_rental'],
+        'total_penalty': totals['total_penalty'],
+        'total_due': totals['total_due'],
+        'total_collected': totals['total_collected'],
+        'total_balance': totals['total_balance'],
+        'total_unpaid': totals['total_balance'],
+        'total_count': totals['tenant_count'],
+        'total_bills': totals['total_bills'],
         'report_type': 'Unpaid Tenants Report',
         'pagination_target': 'report-tenants-wrapper',
     }
@@ -511,20 +615,11 @@ def report_overdue(request):
         billings = billings.filter(billing_year=year_filter)
     billings = _apply_billing_status_filter(billings, status_filter, default_mode='overdue')
     billings = _apply_billing_search_filter(billings, search_query)
-    billings = billings.order_by('-balance', 'due_date', 'tenant__full_name')
 
-    paginator = Paginator(billings, 50)
+    grouped_rows, totals = _group_billings_by_tenant(billings, sort_by='balance_desc')
+
+    paginator = Paginator(grouped_rows, 50)
     page_obj = paginator.get_page(request.GET.get('page'))
-
-    aggregates = billings.aggregate(
-        total_due=Sum('total_due'),
-        total_collected=Sum('amount_paid'),
-        total_balance=Sum('balance'),
-    )
-    total_due = aggregates['total_due'] or 0
-    total_collected = aggregates['total_collected'] or 0
-    total_overdue = aggregates['total_balance'] or 0
-    total_count = billings.count()
 
     context = {
         'page_obj': page_obj,
@@ -533,10 +628,14 @@ def report_overdue(request):
         'search_query': search_query,
         'month_filter': month_filter,
         'year_filter': year_filter,
-        'total_due': total_due,
-        'total_collected': total_collected,
-        'total_overdue': total_overdue,
-        'total_count': total_count,
+        'total_rental': totals['total_rental'],
+        'total_penalty': totals['total_penalty'],
+        'total_due': totals['total_due'],
+        'total_collected': totals['total_collected'],
+        'total_overdue': totals['total_balance'],
+        'total_balance': totals['total_balance'],
+        'total_count': totals['tenant_count'],
+        'total_bills': totals['total_bills'],
         'report_type': 'Overdue Accounts Report',
         'pagination_target': 'report-overdue-wrapper',
     }
@@ -699,20 +798,46 @@ def report_export_pdf(request):
         status_filter = _normalize_billing_status_filter(raw_status, default='paid')
         billings = Billing.objects.filter(billing_month=month, billing_year=year).select_related('tenant', 'stall', 'stall__section')
         billings = _apply_billing_status_filter(billings, status_filter, default_mode='paid')
-        billings = _apply_billing_search_filter(billings, search_query).order_by('tenant__full_name', 'stall__stall_number')
-        total_billed = billings.aggregate(total=Sum('total_due'))['total'] or 0
-        total_collected = billings.aggregate(total=Sum('amount_paid'))['total'] or 0
+        billings = _apply_billing_search_filter(billings, search_query)
+        grouped_rows, totals = _group_billings_by_tenant(billings, sort_by='name')
         template = 'reports/pdf/monthly.html'
-        context = {'billings': billings, 'month': month, 'year': year, 'month_name': calendar.month_name[month], 'total_billed': total_billed, 'total_collected': total_collected, 'status_label': BILLING_STATUS_FILTER_LABELS.get(status_filter, 'Paid'), 'report_type': 'Paid Tenants Report'}
+        context = {
+            'grouped_rows': grouped_rows,
+            'month': month,
+            'year': year,
+            'month_name': calendar.month_name[month],
+            'total_rental': totals['total_rental'],
+            'total_penalty': totals['total_penalty'],
+            'total_billed': totals['total_due'],
+            'total_collected': totals['total_collected'],
+            'total_balance': totals['total_balance'],
+            'total_count': totals['tenant_count'],
+            'total_bills': totals['total_bills'],
+            'status_label': BILLING_STATUS_FILTER_LABELS.get(status_filter, 'Paid'),
+            'report_type': 'Paid Tenants Report',
+        }
     elif report_type in ['unpaid', 'unpaid_tenants']:
         status_filter = _normalize_billing_status_filter(raw_status, default='')
         billings = Billing.objects.filter(billing_month=month, billing_year=year).select_related('tenant', 'stall', 'stall__section')
         billings = _apply_billing_status_filter(billings, status_filter, default_mode='outstanding')
-        billings = _apply_billing_search_filter(billings, search_query).order_by('-balance', 'tenant__full_name')
-        total_billed = billings.aggregate(total=Sum('total_due'))['total'] or 0
-        total_collected = billings.aggregate(total=Sum('amount_paid'))['total'] or 0
+        billings = _apply_billing_search_filter(billings, search_query)
+        grouped_rows, totals = _group_billings_by_tenant(billings, sort_by='balance_desc')
         template = 'reports/pdf/monthly.html'
-        context = {'billings': billings, 'month': month, 'year': year, 'month_name': calendar.month_name[month], 'total_billed': total_billed, 'total_collected': total_collected, 'status_label': BILLING_STATUS_FILTER_LABELS.get(status_filter, 'All Outstanding'), 'report_type': 'Unpaid Tenants Report'}
+        context = {
+            'grouped_rows': grouped_rows,
+            'month': month,
+            'year': year,
+            'month_name': calendar.month_name[month],
+            'total_rental': totals['total_rental'],
+            'total_penalty': totals['total_penalty'],
+            'total_billed': totals['total_due'],
+            'total_collected': totals['total_collected'],
+            'total_balance': totals['total_balance'],
+            'total_count': totals['tenant_count'],
+            'total_bills': totals['total_bills'],
+            'status_label': BILLING_STATUS_FILTER_LABELS.get(status_filter, 'All Outstanding'),
+            'report_type': 'Unpaid Tenants Report',
+        }
     elif report_type == 'overdue':
         status_filter = _normalize_billing_status_filter(raw_status, default='overdue')
         month_filter = _parse_optional_int(request.GET.get('month'), min_val=1, max_val=12)
@@ -723,11 +848,24 @@ def report_export_pdf(request):
         if year_filter is not None:
             billings = billings.filter(billing_year=year_filter)
         billings = _apply_billing_status_filter(billings, status_filter, default_mode='overdue')
-        billings = _apply_billing_search_filter(billings, search_query).order_by('-balance', 'due_date', 'tenant__full_name')
-        total_billed = billings.aggregate(total=Sum('total_due'))['total'] or 0
-        total_collected = billings.aggregate(total=Sum('amount_paid'))['total'] or 0
+        billings = _apply_billing_search_filter(billings, search_query)
+        grouped_rows, totals = _group_billings_by_tenant(billings, sort_by='balance_desc')
         template = 'reports/pdf/monthly.html'
-        context = {'billings': billings, 'month': month_filter or month, 'year': year_filter or year, 'month_name': calendar.month_name[month_filter] if month_filter else 'All Months', 'total_billed': total_billed, 'total_collected': total_collected, 'status_label': BILLING_STATUS_FILTER_LABELS.get(status_filter, 'Overdue'), 'report_type': 'Overdue Accounts Report'}
+        context = {
+            'grouped_rows': grouped_rows,
+            'month': month_filter or month,
+            'year': year_filter or year,
+            'month_name': calendar.month_name[month_filter] if month_filter else 'All Months',
+            'total_rental': totals['total_rental'],
+            'total_penalty': totals['total_penalty'],
+            'total_billed': totals['total_due'],
+            'total_collected': totals['total_collected'],
+            'total_balance': totals['total_balance'],
+            'total_count': totals['tenant_count'],
+            'total_bills': totals['total_bills'],
+            'status_label': BILLING_STATUS_FILTER_LABELS.get(status_filter, 'Overdue'),
+            'report_type': 'Overdue Accounts Report',
+        }
     elif report_type in ['occupancy', 'vacant']:
         qs = Stall.objects.select_related('section', 'stall_type').all().order_by('section__name', 'stall_number')
         section_filter = (request.GET.get('section') or '').strip()
@@ -880,38 +1018,64 @@ def report_export_excel(request):
         status_filter = _normalize_billing_status_filter(raw_status, default='paid')
         billings = Billing.objects.filter(billing_month=month, billing_year=year).select_related('tenant', 'stall', 'stall__section')
         billings = _apply_billing_status_filter(billings, status_filter, default_mode='paid')
-        billings = _apply_billing_search_filter(billings, search_query).order_by('tenant__full_name', 'stall__stall_number')
-        headers = ['Tenant ID', 'Tenant Name', 'Stall', 'Section', 'Rental', 'Penalty', 'Total Due', 'Amount Paid', 'Balance', 'Status']
+        billings = _apply_billing_search_filter(billings, search_query)
+        grouped_rows, totals = _group_billings_by_tenant(billings, sort_by='name')
+        headers = ['Tenant ID', 'Tenant Name', 'Stall(s)', 'Section(s)', 'Periods', 'Bills', 'Rental', 'Penalty', 'Total Due', 'Amount Paid', 'Balance', 'Status']
         style_header(headers)
-        for row, billing in enumerate(billings, 2):
-            ws.cell(row=row, column=1, value=billing.tenant.tenant_id)
-            ws.cell(row=row, column=2, value=billing.tenant.full_name)
-            ws.cell(row=row, column=3, value=billing.stall.stall_number)
-            ws.cell(row=row, column=4, value=billing.stall.section.name)
-            ws.cell(row=row, column=5, value=float(billing.rental_amount))
-            ws.cell(row=row, column=6, value=float(billing.penalty_amount))
-            ws.cell(row=row, column=7, value=float(billing.total_due))
-            ws.cell(row=row, column=8, value=float(billing.amount_paid))
-            ws.cell(row=row, column=9, value=float(billing.balance))
-            ws.cell(row=row, column=10, value=billing.get_status_display())
+        for row_idx, item in enumerate(grouped_rows, 2):
+            ws.cell(row=row_idx, column=1, value=item['tenant'].tenant_id)
+            ws.cell(row=row_idx, column=2, value=item['tenant'].full_name)
+            ws.cell(row=row_idx, column=3, value=item['stalls_display'])
+            ws.cell(row=row_idx, column=4, value=item['sections_display'])
+            ws.cell(row=row_idx, column=5, value=item['periods_display'])
+            ws.cell(row=row_idx, column=6, value=item['bill_count'])
+            ws.cell(row=row_idx, column=7, value=float(item['rental_amount']))
+            ws.cell(row=row_idx, column=8, value=float(item['penalty_amount']))
+            ws.cell(row=row_idx, column=9, value=float(item['total_due']))
+            ws.cell(row=row_idx, column=10, value=float(item['amount_paid']))
+            ws.cell(row=row_idx, column=11, value=float(item['balance']))
+            ws.cell(row=row_idx, column=12, value=item['status'])
+        total_row = len(grouped_rows) + 2
+        bold_font = Font(bold=True)
+        ws.cell(row=total_row, column=1, value='GRAND TOTAL').font = bold_font
+        ws.cell(row=total_row, column=2, value=f"{totals['tenant_count']} tenant(s)").font = bold_font
+        ws.cell(row=total_row, column=6, value=totals['total_bills']).font = bold_font
+        ws.cell(row=total_row, column=7, value=float(totals['total_rental'])).font = bold_font
+        ws.cell(row=total_row, column=8, value=float(totals['total_penalty'])).font = bold_font
+        ws.cell(row=total_row, column=9, value=float(totals['total_due'])).font = bold_font
+        ws.cell(row=total_row, column=10, value=float(totals['total_collected'])).font = bold_font
+        ws.cell(row=total_row, column=11, value=float(totals['total_balance'])).font = bold_font
     elif report_type in ['unpaid', 'unpaid_tenants']:
         status_filter = _normalize_billing_status_filter(raw_status, default='')
         billings = Billing.objects.filter(billing_month=month, billing_year=year).select_related('tenant', 'stall', 'stall__section')
         billings = _apply_billing_status_filter(billings, status_filter, default_mode='outstanding')
-        billings = _apply_billing_search_filter(billings, search_query).order_by('-balance', 'tenant__full_name')
-        headers = ['Tenant ID', 'Tenant Name', 'Stall', 'Section', 'Rental', 'Penalty', 'Total Due', 'Amount Paid', 'Balance', 'Status']
+        billings = _apply_billing_search_filter(billings, search_query)
+        grouped_rows, totals = _group_billings_by_tenant(billings, sort_by='balance_desc')
+        headers = ['Tenant ID', 'Tenant Name', 'Stall(s)', 'Section(s)', 'Periods', 'Bills', 'Rental', 'Penalty', 'Total Due', 'Amount Paid', 'Balance', 'Status']
         style_header(headers)
-        for row, billing in enumerate(billings, 2):
-            ws.cell(row=row, column=1, value=billing.tenant.tenant_id)
-            ws.cell(row=row, column=2, value=billing.tenant.full_name)
-            ws.cell(row=row, column=3, value=billing.stall.stall_number)
-            ws.cell(row=row, column=4, value=billing.stall.section.name)
-            ws.cell(row=row, column=5, value=float(billing.rental_amount))
-            ws.cell(row=row, column=6, value=float(billing.penalty_amount))
-            ws.cell(row=row, column=7, value=float(billing.total_due))
-            ws.cell(row=row, column=8, value=float(billing.amount_paid))
-            ws.cell(row=row, column=9, value=float(billing.balance))
-            ws.cell(row=row, column=10, value=billing.get_status_display())
+        for row_idx, item in enumerate(grouped_rows, 2):
+            ws.cell(row=row_idx, column=1, value=item['tenant'].tenant_id)
+            ws.cell(row=row_idx, column=2, value=item['tenant'].full_name)
+            ws.cell(row=row_idx, column=3, value=item['stalls_display'])
+            ws.cell(row=row_idx, column=4, value=item['sections_display'])
+            ws.cell(row=row_idx, column=5, value=item['periods_display'])
+            ws.cell(row=row_idx, column=6, value=item['bill_count'])
+            ws.cell(row=row_idx, column=7, value=float(item['rental_amount']))
+            ws.cell(row=row_idx, column=8, value=float(item['penalty_amount']))
+            ws.cell(row=row_idx, column=9, value=float(item['total_due']))
+            ws.cell(row=row_idx, column=10, value=float(item['amount_paid']))
+            ws.cell(row=row_idx, column=11, value=float(item['balance']))
+            ws.cell(row=row_idx, column=12, value=item['status'])
+        total_row = len(grouped_rows) + 2
+        bold_font = Font(bold=True)
+        ws.cell(row=total_row, column=1, value='GRAND TOTAL').font = bold_font
+        ws.cell(row=total_row, column=2, value=f"{totals['tenant_count']} tenant(s)").font = bold_font
+        ws.cell(row=total_row, column=6, value=totals['total_bills']).font = bold_font
+        ws.cell(row=total_row, column=7, value=float(totals['total_rental'])).font = bold_font
+        ws.cell(row=total_row, column=8, value=float(totals['total_penalty'])).font = bold_font
+        ws.cell(row=total_row, column=9, value=float(totals['total_due'])).font = bold_font
+        ws.cell(row=total_row, column=10, value=float(totals['total_collected'])).font = bold_font
+        ws.cell(row=total_row, column=11, value=float(totals['total_balance'])).font = bold_font
     elif report_type == 'overdue':
         status_filter = _normalize_billing_status_filter(raw_status, default='overdue')
         month_filter = _parse_optional_int(request.GET.get('month'), min_val=1, max_val=12)
@@ -922,21 +1086,34 @@ def report_export_excel(request):
         if year_filter is not None:
             billings = billings.filter(billing_year=year_filter)
         billings = _apply_billing_status_filter(billings, status_filter, default_mode='overdue')
-        billings = _apply_billing_search_filter(billings, search_query).order_by('-balance', 'due_date', 'tenant__full_name')
-        headers = ['Tenant ID', 'Tenant Name', 'Stall', 'Section', 'Rental', 'Penalty', 'Total Due', 'Amount Paid', 'Balance', 'Due Date', 'Status']
+        billings = _apply_billing_search_filter(billings, search_query)
+        grouped_rows, totals = _group_billings_by_tenant(billings, sort_by='balance_desc')
+        headers = ['Tenant ID', 'Tenant Name', 'Stall(s)', 'Section(s)', 'Periods', 'Bills', 'Rental', 'Penalty', 'Total Due', 'Amount Paid', 'Balance', 'Earliest Due', 'Status']
         style_header(headers)
-        for row, billing in enumerate(billings, 2):
-            ws.cell(row=row, column=1, value=billing.tenant.tenant_id)
-            ws.cell(row=row, column=2, value=billing.tenant.full_name)
-            ws.cell(row=row, column=3, value=billing.stall.stall_number)
-            ws.cell(row=row, column=4, value=billing.stall.section.name)
-            ws.cell(row=row, column=5, value=float(billing.rental_amount))
-            ws.cell(row=row, column=6, value=float(billing.penalty_amount))
-            ws.cell(row=row, column=7, value=float(billing.total_due))
-            ws.cell(row=row, column=8, value=float(billing.amount_paid))
-            ws.cell(row=row, column=9, value=float(billing.balance))
-            ws.cell(row=row, column=10, value=billing.due_date.isoformat())
-            ws.cell(row=row, column=11, value=billing.get_status_display())
+        for row_idx, item in enumerate(grouped_rows, 2):
+            ws.cell(row=row_idx, column=1, value=item['tenant'].tenant_id)
+            ws.cell(row=row_idx, column=2, value=item['tenant'].full_name)
+            ws.cell(row=row_idx, column=3, value=item['stalls_display'])
+            ws.cell(row=row_idx, column=4, value=item['sections_display'])
+            ws.cell(row=row_idx, column=5, value=item['periods_display'])
+            ws.cell(row=row_idx, column=6, value=item['bill_count'])
+            ws.cell(row=row_idx, column=7, value=float(item['rental_amount']))
+            ws.cell(row=row_idx, column=8, value=float(item['penalty_amount']))
+            ws.cell(row=row_idx, column=9, value=float(item['total_due']))
+            ws.cell(row=row_idx, column=10, value=float(item['amount_paid']))
+            ws.cell(row=row_idx, column=11, value=float(item['balance']))
+            ws.cell(row=row_idx, column=12, value=item['earliest_due_date'].isoformat() if item['earliest_due_date'] else '')
+            ws.cell(row=row_idx, column=13, value=item['status'])
+        total_row = len(grouped_rows) + 2
+        bold_font = Font(bold=True)
+        ws.cell(row=total_row, column=1, value='GRAND TOTAL').font = bold_font
+        ws.cell(row=total_row, column=2, value=f"{totals['tenant_count']} tenant(s)").font = bold_font
+        ws.cell(row=total_row, column=6, value=totals['total_bills']).font = bold_font
+        ws.cell(row=total_row, column=7, value=float(totals['total_rental'])).font = bold_font
+        ws.cell(row=total_row, column=8, value=float(totals['total_penalty'])).font = bold_font
+        ws.cell(row=total_row, column=9, value=float(totals['total_due'])).font = bold_font
+        ws.cell(row=total_row, column=10, value=float(totals['total_collected'])).font = bold_font
+        ws.cell(row=total_row, column=11, value=float(totals['total_balance'])).font = bold_font
     elif report_type in ['occupancy', 'vacant']:
         qs = Stall.objects.select_related('section', 'stall_type').all().order_by('section__name', 'stall_number')
         section_filter = (request.GET.get('section') or '').strip()

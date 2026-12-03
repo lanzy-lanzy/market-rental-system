@@ -82,11 +82,14 @@ class ReportStatusFilterTests(TestCase):
         self.b_partial = make_billing(3, 'Carla', 'Partial', 'Partial', '1000.00', '400.00', '600.00')
         self.b_overdue = make_billing(4, 'Dan', 'Overdue', 'Overdue', '1050.00', '0.00', '1050.00')
 
+    def _billing_ids_in_page(self, page_obj):
+        return {bid for row in page_obj for bid in row['billing_ids']}
+
     def test_unpaid_report_default_shows_outstanding(self):
         url = reverse('report_unpaid_tenants')
         resp = self.client.get(url, {'month': self.month, 'year': self.year})
         self.assertEqual(resp.status_code, 200)
-        ids = {b.pk for b in resp.context['page_obj']}
+        ids = self._billing_ids_in_page(resp.context['page_obj'])
         self.assertEqual(ids, {self.b_unpaid.pk, self.b_partial.pk, self.b_overdue.pk})
         self.assertNotIn(self.b_paid.pk, ids)
 
@@ -105,7 +108,7 @@ class ReportStatusFilterTests(TestCase):
         for status_param, expected in cases:
             resp = self.client.get(url, {'month': self.month, 'year': self.year, 'status': status_param})
             self.assertEqual(resp.status_code, 200)
-            actual = {b.pk for b in resp.context['page_obj']}
+            actual = self._billing_ids_in_page(resp.context['page_obj'])
             self.assertEqual(actual, expected, msg=f'Failed for status={status_param}')
 
     def test_unpaid_report_search_and_status_persist_in_export_links_and_htmx(self):
@@ -127,32 +130,110 @@ class ReportStatusFilterTests(TestCase):
     def test_paid_report_supports_status_switching(self):
         url = reverse('report_paid_tenants')
         resp_default = self.client.get(url, {'month': self.month, 'year': self.year})
-        self.assertEqual({b.pk for b in resp_default.context['page_obj']}, {self.b_paid.pk})
+        self.assertEqual(self._billing_ids_in_page(resp_default.context['page_obj']), {self.b_paid.pk})
 
         resp_balance = self.client.get(url, {'month': self.month, 'year': self.year, 'status': 'balance'})
         self.assertEqual(
-            {b.pk for b in resp_balance.context['page_obj']},
+            self._billing_ids_in_page(resp_balance.context['page_obj']),
             {self.b_unpaid.pk, self.b_partial.pk, self.b_overdue.pk},
         )
 
     def test_overdue_report_status_filter_and_htmx(self):
         url = reverse('report_overdue')
         resp_default = self.client.get(url)
-        self.assertEqual({b.pk for b in resp_default.context['page_obj']}, {self.b_overdue.pk})
+        self.assertEqual(self._billing_ids_in_page(resp_default.context['page_obj']), {self.b_overdue.pk})
 
         resp_unpaid = self.client.get(url, {'status': 'unpaid'}, HTTP_HX_REQUEST='true')
         self.assertEqual(resp_unpaid.status_code, 200)
         body = resp_unpaid.content.decode('utf-8')
         self.assertIn('report-overdue-wrapper', body)
         self.assertNotIn('<!DOCTYPE html>', body)
-        self.assertEqual({b.pk for b in resp_unpaid.context['page_obj']}, {self.b_unpaid.pk})
+        self.assertEqual(self._billing_ids_in_page(resp_unpaid.context['page_obj']), {self.b_unpaid.pk})
         self.assertIn('status=unpaid', body)
 
         resp_balance = self.client.get(url, {'status': 'balance'})
         self.assertEqual(
-            {b.pk for b in resp_balance.context['page_obj']},
+            self._billing_ids_in_page(resp_balance.context['page_obj']),
             {self.b_unpaid.pk, self.b_partial.pk, self.b_overdue.pk},
         )
+
+    def test_overdue_and_unpaid_reports_group_by_tenant_without_duplicates_and_show_grand_total(self):
+        # Add 2 more overdue months for Dan Overdue (now 3 overdue bills for Dan)
+        for m in (1, 2):
+            Billing.objects.create(
+                tenant=self.b_overdue.tenant,
+                stall=self.b_overdue.stall,
+                contract=self.b_overdue.contract,
+                billing_month=m,
+                billing_year=self.year,
+                rental_amount=Decimal('1000.00'),
+                penalty_amount=Decimal('50.00'),
+                total_due=Decimal('1050.00'),
+                amount_paid=Decimal('100.00'),
+                balance=Decimal('950.00'),
+                due_date=date(self.year, m, 5),
+                status='Overdue',
+            )
+        # Add a second stall billing in the same month for Bob Unpaid (2 bills for Bob in month 3)
+        stall_bob2 = Stall.objects.create(
+            stall_number='DG-99',
+            section=self.section,
+            stall_type=self.stall_type,
+            monthly_rate=Decimal('500.00'),
+            status='Occupied',
+        )
+        contract_bob2 = RentalContract.objects.create(
+            tenant=self.b_unpaid.tenant,
+            stall=stall_bob2,
+            monthly_rent=Decimal('500.00'),
+            start_date=date(self.year, 1, 1),
+            end_date=date(self.year + 3, 1, 1),
+            status='Active',
+        )
+        Billing.objects.create(
+            tenant=self.b_unpaid.tenant,
+            stall=stall_bob2,
+            contract=contract_bob2,
+            billing_month=self.month,
+            billing_year=self.year,
+            rental_amount=Decimal('500.00'),
+            penalty_amount=Decimal('0.00'),
+            total_due=Decimal('500.00'),
+            amount_paid=Decimal('0.00'),
+            balance=Decimal('500.00'),
+            due_date=date(self.year, self.month, 20),
+            status='Unpaid',
+        )
+
+        # Overdue report: Dan appears ONCE with 3 bills summed (3150 due, 200 paid, 2950 balance)
+        resp_od = self.client.get(reverse('report_overdue'))
+        self.assertEqual(resp_od.status_code, 200)
+        od_rows = list(resp_od.context['page_obj'])
+        self.assertEqual(len(od_rows), 1)
+        self.assertEqual(od_rows[0]['tenant'], self.b_overdue.tenant)
+        self.assertEqual(od_rows[0]['bill_count'], 3)
+        self.assertEqual(od_rows[0]['total_due'], Decimal('3150.00'))
+        self.assertEqual(od_rows[0]['amount_paid'], Decimal('200.00'))
+        self.assertEqual(od_rows[0]['balance'], Decimal('2950.00'))
+        self.assertEqual(od_rows[0]['periods_display'], f'01/{self.year} – 03/{self.year}')
+        body_od = resp_od.content.decode('utf-8')
+        self.assertEqual(body_od.count('Dan Overdue'), 1)
+        self.assertIn('<tfoot>', body_od)
+        self.assertIn('Grand Total (1 tenant • 3 bills):', body_od)
+        self.assertIn('2,950.00', body_od)
+
+        # Unpaid tenants report (month 3): Bob appears ONCE with both stalls summed (1500 balance)
+        resp_un = self.client.get(reverse('report_unpaid_tenants'), {'month': self.month, 'year': self.year, 'status': 'unpaid'})
+        self.assertEqual(resp_un.status_code, 200)
+        un_rows = list(resp_un.context['page_obj'])
+        self.assertEqual(len(un_rows), 1)
+        self.assertEqual(un_rows[0]['tenant'], self.b_unpaid.tenant)
+        self.assertEqual(un_rows[0]['bill_count'], 2)
+        self.assertEqual(un_rows[0]['stalls_display'], 'DG-02, DG-99')
+        self.assertEqual(un_rows[0]['balance'], Decimal('1500.00'))
+        body_un = resp_un.content.decode('utf-8')
+        self.assertEqual(body_un.count('Bob Unpaid'), 1)
+        self.assertIn('Grand Total (1 tenant • 2 bills):', body_un)
 
     def test_report_dashboard_includes_balance_count_and_status_links(self):
         resp = self.client.get(reverse('report_dashboard'), {'month': self.month, 'year': self.year})
@@ -177,8 +258,10 @@ class ReportStatusFilterTests(TestCase):
         wb = openpyxl.load_workbook(io.BytesIO(resp.content))
         ws = wb.active
         rows = list(ws.iter_rows(min_row=2, values_only=True))
-        self.assertEqual(len(rows), 1)
+        # 1 tenant row + 1 GRAND TOTAL row
+        self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0][1], 'Dan Overdue')
+        self.assertEqual(rows[1][0], 'GRAND TOTAL')
 
         resp_bal = self.client.get(url, {
             'report': 'unpaid',
@@ -190,8 +273,9 @@ class ReportStatusFilterTests(TestCase):
         self.assertEqual(resp_bal.status_code, 200)
         wb2 = openpyxl.load_workbook(io.BytesIO(resp_bal.content))
         rows2 = list(wb2.active.iter_rows(min_row=2, values_only=True))
-        self.assertEqual(len(rows2), 1)
+        self.assertEqual(len(rows2), 2)
         self.assertEqual(rows2[0][1], 'Carla Partial')
+        self.assertEqual(rows2[1][0], 'GRAND TOTAL')
 
 
 class DailyCollectionSummaryTests(TestCase):

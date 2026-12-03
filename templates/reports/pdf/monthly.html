@@ -11,6 +11,7 @@
   table { width: 100%; border-collapse: collapse; font-size: 9pt; }
   th { background: #ecfdf7; color: #065f46; text-transform: uppercase; font-size: 8pt; padding: 6px 8px; text-align: left; border-bottom: 2px solid #047857; }
   td { padding: 6px 8px; border-bottom: 1px solid #d7dbd8; color: #1f2937; }
+  tfoot td { border-top: 2px solid #b5860a; background: #fef2c2; font-weight: 700; color: #0c2b23; }
   .right { text-align: right; }
   .footer { margin-top: 16px; text-align: center; font-size: 8pt; color: #6e8479; border-top: 2px solid #d9a404; padding-top: 8px; }
   @page { size: A4 portrait; margin: 0.6in; }
@@ -22,7 +23,54 @@
   <h1>{{ report_type|default:"Monthly Collection Report" }}</h1>
   <div class="rule"></div>
   <p class="meta">{{ month_name }} {{ year }}{% if status_label %} • {{ status_label }}{% endif %} • Generated {% now "F d, Y h:i A" %}</p>
-  <p style="text-align:right; font-size:9pt; margin-bottom:8px;"><strong>Total Billed:</strong> &#8369;{{ total_billed|floatformat:2 }} &nbsp; <strong>Collected:</strong> &#8369;{{ total_collected|floatformat:2 }}</p>
+  <p style="text-align:right; font-size:9pt; margin-bottom:8px;"><strong>Total Billed:</strong> &#8369;{{ total_billed|floatformat:2 }} &nbsp; <strong>Collected:</strong> &#8369;{{ total_collected|floatformat:2 }}{% if total_balance is not None %} &nbsp; <strong>Balance:</strong> &#8369;{{ total_balance|floatformat:2 }}{% endif %}</p>
+  {% if grouped_rows is not None %}
+  <table>
+    <thead>
+      <tr>
+        <th class="font-bold">Tenant ID</th>
+        <th class="font-bold">Tenant</th>
+        <th class="font-bold">Stall(s)</th>
+        <th class="font-bold">Period(s)</th>
+        <th class="font-bold right">Rental</th>
+        <th class="font-bold right">Penalty</th>
+        <th class="font-bold right">Total Due</th>
+        <th class="font-bold right">Paid</th>
+        <th class="font-bold right">Balance</th>
+        <th class="font-bold">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in grouped_rows %}
+      <tr>
+        <td>{{ row.tenant.tenant_id }}</td>
+        <td>{{ row.tenant.full_name }}</td>
+        <td>{{ row.stalls_display }}</td>
+        <td>{{ row.periods_display }}{% if row.bill_count > 1 %} ({{ row.bill_count }}){% endif %}</td>
+        <td class="right">{{ row.rental_amount|floatformat:2 }}</td>
+        <td class="right">{{ row.penalty_amount|floatformat:2 }}</td>
+        <td class="right"><strong>{{ row.total_due|floatformat:2 }}</strong></td>
+        <td class="right">{{ row.amount_paid|floatformat:2 }}</td>
+        <td class="right"><strong>{{ row.balance|floatformat:2 }}</strong></td>
+        <td>{{ row.status }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="10" style="text-align:center; padding:16px;">No records</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="4" class="right">Grand Total ({{ total_count }} tenant{{ total_count|pluralize }} • {{ total_bills }} bill{{ total_bills|pluralize }}):</td>
+        <td class="right">{{ total_rental|floatformat:2 }}</td>
+        <td class="right">{{ total_penalty|floatformat:2 }}</td>
+        <td class="right">{{ total_billed|floatformat:2 }}</td>
+        <td class="right">{{ total_collected|floatformat:2 }}</td>
+        <td class="right">{{ total_balance|floatformat:2 }}</td>
+        <td></td>
+      </tr>
+    </tfoot>
+  </table>
+  {% else %}
   <table>
     <thead>
       <tr><th class="font-bold">Tenant ID</th><th class="font-bold">Tenant</th><th class="font-bold">Stall</th><th class="font-bold">Section</th><th class="font-bold right">Rental</th><th class="font-bold right">Penalty</th><th class="font-bold right">Total Due</th><th class="font-bold right">Paid</th><th class="font-bold right">Balance</th><th class="font-bold">Status</th></tr>
@@ -45,7 +93,16 @@
       <tr><td colspan="10" style="text-align:center; padding:16px;">No records</td></tr>
       {% endfor %}
     </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="6" class="right">Grand Total:</td>
+        <td class="right">{{ total_billed|floatformat:2 }}</td>
+        <td class="right">{{ total_collected|floatformat:2 }}</td>
+        <td colspan="2"></td>
+      </tr>
+    </tfoot>
   </table>
+  {% endif %}
   {% include 'includes/pdf_report_signatory.html' %}
   <div class="footer">Public Market Rental and Collection Management System • Computer-generated document</div>
 </body>
