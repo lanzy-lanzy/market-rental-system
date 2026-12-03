@@ -47,10 +47,6 @@
         <tbody>{% for b in billings|slice:":10" %}<tr><td class="border border-ink/20 px-2 py-1.5 text-ink-soft">{{ b.billing_month|stringformat:"02d" }}/{{ b.billing_year }}</td><td class="border border-ink/20 px-2 py-1.5 font-mono text-ink-soft">{{ b.stall.stall_number }}</td><td class="border border-ink/20 px-2 py-1.5 text-right text-ink">{{ b.total_due|floatformat:2 }}</td><td class="border border-ink/20 px-2 py-1.5 text-right text-emerald-800">₱{{ b.amount_paid|floatformat:2 }}</td><td class="border border-ink/20 px-2 py-1.5 text-right font-bold {% if b.balance > 0 %}text-red-700{% else %}text-emerald-800{% endif %}">₱{{ b.balance|floatformat:2 }}</td><td class="border border-ink/20 px-2 py-1.5 text-ink-soft">{{ b.status }}</td></tr>{% empty %}<tr><td colspan="6" class="border border-ink/20 text-center py-3 text-ink-muted">No billings</td></tr>{% endfor %}</tbody>
       </table>
     </div>
-    <div class="mt-8 grid grid-cols-2 gap-8 text-center text-xs">
-      <div><div class="border-t border-ink/40 pt-2 mt-12">Prepared by<br><span class="font-semibold text-ink">{{ user.get_full_name|default:user.username }}</span></div></div>
-      <div><div class="border-t border-ink/40 pt-2 mt-12">Verified by<br><span class="font-semibold text-ink">Market Administrator</span></div></div>
-    </div>
     {% include 'includes/report_signatory.html' %}
     <p class="mt-6 text-center text-[10px] text-ink-muted">Generated {{ now|date:"F d, Y h:i A" }} • Computer-generated</p>
   </div>

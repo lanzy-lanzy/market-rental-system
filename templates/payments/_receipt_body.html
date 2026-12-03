@@ -135,20 +135,7 @@
   {% endif %}
 
   <!-- Signature Lines -->
-  <div class="mt-10 grid grid-cols-2 gap-8">
-    <div class="text-center">
-      <div class="border-t border-emerald-900/20 pt-2">
-        <p class="text-sm font-semibold text-ink">{{ payment.collected_by.get_full_name|default:payment.collected_by.username }}</p>
-        <p class="text-xs text-ink-muted">Collected By / Cashier</p>
-      </div>
-    </div>
-    <div class="text-center">
-      <div class="border-t border-emerald-900/20 pt-2">
-        <p class="text-sm font-semibold text-ink">{{ payment.tenant.full_name }}</p>
-        <p class="text-xs text-ink-muted">Tenant Signature</p>
-      </div>
-    </div>
-  </div>
+  {% include 'includes/report_signatory.html' %}
 
   <!-- Status -->
   <div class="mt-6 text-center">

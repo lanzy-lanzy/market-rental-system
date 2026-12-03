@@ -52,11 +52,6 @@
 <p class="my-4 text-xs text-gray-600">{{ paid_bills }} paid bill(s) · {{ unpaid_bills }} bill(s) with an unpaid balance. One row per month and stall, newest month first. Remaining = total due minus payments applied.{% if unapplied_amount > 0 %} Excess receipts: &#8369;{{ unapplied_amount|floatformat:2|intcomma }} (not applied to other bills).{% endif %}</p>
     {% include 'ledger/_monthly_table.html' with collection_rows=entries %}
 
-    <div class="mt-10 grid grid-cols-2 gap-8 text-center text-xs">
-      <div><div class="mt-16 border-t border-gray-400 pt-2"><p class="font-semibold text-gray-900">Prepared by</p><p class="text-gray-600">{{ user.get_full_name|default:user.username }} • {% now "M d, Y" %}</p></div></div>
-      <div><div class="mt-16 border-t border-gray-400 pt-2"><p class="font-semibold text-gray-900">Verified by</p><p class="text-gray-600">Market Administrator / Treasurer</p></div></div>
-    </div>
-
     {% include 'includes/report_signatory.html' %}
 
     <div class="mt-8 border-t border-gray-300 pt-4 text-center text-xs text-gray-600">

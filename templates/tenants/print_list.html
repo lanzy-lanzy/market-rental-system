@@ -56,10 +56,6 @@
         {% endfor %}
       </tbody>
     </table>
-    <div class="mt-8 grid grid-cols-2 gap-8 text-center text-xs">
-      <div><div class="border-t border-ink/40 pt-2 mt-12"><p class="font-semibold text-ink">Prepared by</p><p class="text-ink-muted">{{ user.get_full_name|default:user.username }} • {{ now|date:"M d, Y" }}</p></div></div>
-      <div><div class="border-t border-ink/40 pt-2 mt-12"><p class="font-semibold text-ink">Verified by</p><p class="text-ink-muted">Market Administrator</p></div></div>
-    </div>
     {% include 'includes/report_signatory.html' %}
     <div class="mt-6 text-center text-[10px] text-ink-muted">Computer-generated document • Market Rental System • {{ system_settings.municipality_name|default:"LGU" }}</div>
   </div>

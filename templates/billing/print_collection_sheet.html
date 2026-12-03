@@ -95,20 +95,6 @@
       {% endif %}
     </table>
 
-    <div class="mt-8 grid grid-cols-3 gap-8 text-center text-xs">
-      <div class="border-t border-ink/40 pt-2 mt-10">
-        Collected / Prepared By<br>
-        <span class="font-semibold text-ink">{{ user.get_full_name|default:user.username }}</span>
-      </div>
-      <div class="border-t border-ink/40 pt-2 mt-10">
-        Verified By<br>
-        <span class="font-semibold text-ink">Market Supervisor / Administrator</span>
-      </div>
-      <div class="border-t border-ink/40 pt-2 mt-10">
-        Received By<br>
-        <span class="font-semibold text-ink">Municipal Treasurer</span>
-      </div>
-    </div>
     {% include 'includes/report_signatory.html' %}
   </div>
 </body>

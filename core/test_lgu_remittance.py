@@ -223,8 +223,9 @@ class CollectorRemittanceTests(TestCase):
         self.assertIn('AF 51', body)
         self.assertIn('OR-2026-0001', body)
         self.assertIn('OR-2026-0002', body)
-        self.assertIn('Prepared / Remitted By: Collector', body)
-        self.assertIn('Verified / Received By: Municipal/Market Treasurer', body)
+        self.assertIn('Prepared by:', body)
+        self.assertIn('MAE B. COLITA', body)
+        self.assertIn('Noted by:', body)
         self.assertIn('1,600.00', body)
 
     def test_tenant_cannot_access_remittance_views(self):

@@ -137,24 +137,7 @@
       </table>
     </div>
 
-    <!-- Certification & Signature Lines -->
-    <div class="mt-8 grid grid-cols-2 gap-12 text-center text-xs">
-      <div>
-        <p class="mb-10 text-left text-[11px] text-gray-600">I hereby certify that the above collections and Official Receipt series are true and correct and are hereby remitted in full.</p>
-        <div class="border-t border-gray-500 pt-2">
-          <p class="font-bold text-gray-900">{% if selected_collector %}{{ selected_collector.get_full_name|default:selected_collector.username }}{% else %}{{ user.get_full_name|default:user.username }}{% endif %}</p>
-          <p class="text-[11px] font-semibold uppercase tracking-wide text-gray-600">Prepared / Remitted By: Collector</p>
-        </div>
-      </div>
-      <div>
-        <p class="mb-10 text-left text-[11px] text-gray-600">Verified against Official Receipt stubs and received the above total remittance amount in full.</p>
-        <div class="border-t border-gray-500 pt-2">
-          <p class="font-bold text-gray-900">Municipal / Market Treasurer</p>
-          <p class="text-[11px] font-semibold uppercase tracking-wide text-gray-600">Verified / Received By: Municipal/Market Treasurer</p>
-        </div>
-      </div>
-    </div>
-
+    <!-- Signatory -->
     {% include 'includes/report_signatory.html' %}
   </div>
 </body>
