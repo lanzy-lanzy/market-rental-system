@@ -97,18 +97,24 @@ class ReportSignatoryTests(TestCase):
         lower = html.lower()
         self.assertIn('prepared by:', lower, msg=f'Missing "Prepared by:" in {label}')
         self.assertIn('mae b. colita', lower, msg=f'Missing "Mae B. Colita" in {label}')
+        self.assertIn('municipal treasurer', lower, msg=f'Missing "Municipal Treasurer" in {label}')
         self.assertIn('noted by:', lower, msg=f'Missing "Noted by:" in {label}')
         self.assertEqual(lower.count('mae b. colita'), 1, msg=f'Duplicate signatory in {label}')
         idx_prepared = lower.index('prepared by:')
         idx_mae = lower.index('mae b. colita')
+        idx_treasurer = lower.index('municipal treasurer', idx_mae)
         idx_noted = lower.index('noted by:')
         self.assertLess(
             idx_prepared, idx_mae,
             msg=f'"MAE B. COLITA" must appear under "Prepared by:" in {label}',
         )
         self.assertLess(
-            idx_mae, idx_noted,
-            msg=f'"MAE B. COLITA" must appear before "Noted by:" (leave Noted by blank) in {label}',
+            idx_mae, idx_treasurer,
+            msg=f'"MAE B. COLITA" must appear above "Municipal Treasurer" in {label}',
+        )
+        self.assertLess(
+            idx_treasurer, idx_noted,
+            msg=f'"Municipal Treasurer" must appear before "Noted by:" (leave Noted by blank) in {label}',
         )
         self.assertNotIn('verified by', lower, msg=f'Legacy "Verified by" still present in {label}')
         self.assertNotIn('collected by / cashier', lower, msg=f'Legacy cashier signature still present in {label}')
