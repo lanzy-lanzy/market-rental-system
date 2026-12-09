@@ -63,18 +63,28 @@
               <th>Status</th>
             </tr>
           </thead>
-          <tbody>
-            {% for row in page_obj %}
+          {% if page_obj %}
+          {% for row in page_obj %}
+          <tbody x-data="{ open: false }">
             <tr>
               <td class="mono">{{ row.tenant.tenant_id }}</td>
               <td class="font-semibold text-ink">{{ row.tenant.full_name }}</td>
               <td class="mono text-xs">{{ row.stalls_display }}</td>
               <td>{{ row.sections_display }}</td>
               <td class="whitespace-nowrap text-xs">
-                <span class="font-semibold text-ink">{{ row.periods_display }}</span>
-                {% if row.bill_count > 1 %}
-                <span class="ml-1 badge badge-muted">{{ row.bill_count }} bills</span>
-                {% endif %}
+                <button type="button"
+                        @click="open = !open"
+                        :aria-expanded="open.toString()"
+                        title="Click to view bill details"
+                        class="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-left transition hover:bg-emerald-50 focus:outline-none">
+                  <span class="font-semibold text-ink">{{ row.periods_display }}</span>
+                  <span class="badge badge-muted inline-flex items-center gap-1 cursor-pointer">
+                    {{ row.bill_count }} bill{{ row.bill_count|pluralize }}
+                    <svg class="no-print h-3 w-3 transition-transform duration-150" :class="open ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                  </span>
+                </button>
               </td>
               <td class="num">&#8369;{{ row.rental_amount|floatformat:2|intcomma }}</td>
               <td class="num text-red-600">&#8369;{{ row.penalty_amount|floatformat:2|intcomma }}</td>
@@ -83,7 +93,63 @@
               <td class="num font-semibold {% if row.balance > 0 %}text-red-600{% else %}brand-text{% endif %}">&#8369;{{ row.balance|floatformat:2|intcomma }}</td>
               <td>{% include 'includes/status_badge.html' with status=row.status %}</td>
             </tr>
-            {% empty %}
+            <tr x-show="open" x-cloak class="bg-emerald-50/40">
+              <td colspan="11" class="p-0">
+                <div class="border-t border-b border-emerald-900/10 px-5 py-3">
+                  <div class="mb-2 flex items-center justify-between">
+                    <p class="text-xs font-bold uppercase tracking-wider text-ink-soft">
+                      Period Bills Breakdown ({{ row.bill_count }} bill{{ row.bill_count|pluralize }})
+                    </p>
+                    <button type="button" @click="open = false" class="no-print text-xs font-medium text-ink-muted hover:text-ink">
+                      Hide details
+                    </button>
+                  </div>
+                  <div class="overflow-x-auto rounded-xl border border-emerald-900/10 bg-white">
+                    <table class="w-full text-xs">
+                      <thead>
+                        <tr class="border-b border-emerald-900/10 bg-emerald-50/60 text-left text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+                          <th class="px-3 py-2">Period</th>
+                          <th class="px-3 py-2">Stall</th>
+                          <th class="px-3 py-2">Due Date</th>
+                          <th class="px-3 py-2 text-right">Rental</th>
+                          <th class="px-3 py-2 text-right">Penalty</th>
+                          <th class="px-3 py-2 text-right">Total Due</th>
+                          <th class="px-3 py-2 text-right">Paid</th>
+                          <th class="px-3 py-2 text-right">Balance</th>
+                          <th class="px-3 py-2">Status</th>
+                          <th class="no-print px-3 py-2 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-emerald-900/10">
+                        {% for bill in row.bills %}
+                        <tr>
+                          <td class="whitespace-nowrap px-3 py-2 font-semibold text-ink">
+                            {{ bill.period_label }}
+                            <span class="mono ml-1 text-[11px] font-normal text-ink-muted">({{ bill.period_code }})</span>
+                          </td>
+                          <td class="mono whitespace-nowrap px-3 py-2">{{ bill.stall_number }}</td>
+                          <td class="whitespace-nowrap px-3 py-2">{{ bill.due_date|date:"M d, Y" }}</td>
+                          <td class="px-3 py-2 text-right tabular-nums">&#8369;{{ bill.rental_amount|floatformat:2|intcomma }}</td>
+                          <td class="px-3 py-2 text-right tabular-nums text-red-600">&#8369;{{ bill.penalty_amount|floatformat:2|intcomma }}</td>
+                          <td class="px-3 py-2 text-right font-semibold tabular-nums">&#8369;{{ bill.total_due|floatformat:2|intcomma }}</td>
+                          <td class="px-3 py-2 text-right tabular-nums brand-text">&#8369;{{ bill.amount_paid|floatformat:2|intcomma }}</td>
+                          <td class="px-3 py-2 text-right font-bold tabular-nums {% if bill.balance > 0 %}text-red-600{% else %}brand-text{% endif %}">&#8369;{{ bill.balance|floatformat:2|intcomma }}</td>
+                          <td class="whitespace-nowrap px-3 py-2">{% include 'includes/status_badge.html' with status=bill.status %}</td>
+                          <td class="no-print whitespace-nowrap px-3 py-2 text-right">
+                            <a href="{% url 'billing_view' bill.id %}" class="font-semibold text-emerald-700 hover:underline">View Bill</a>
+                          </td>
+                        </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+          {% endfor %}
+          {% else %}
+          <tbody>
             <tr>
               <td colspan="11" class="px-4 py-10 text-center">
                 <div class="empty-state">
@@ -95,8 +161,8 @@
                 </div>
               </td>
             </tr>
-            {% endfor %}
           </tbody>
+          {% endif %}
           <tfoot>
             <tr class="font-bold">
               <td colspan="5" class="text-right">Grand Total ({{ total_count }} tenant{{ total_count|pluralize }} • {{ total_bills }} bill{{ total_bills|pluralize }}):</td>

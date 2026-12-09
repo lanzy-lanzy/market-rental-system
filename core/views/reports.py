@@ -116,6 +116,7 @@ def _group_billings_by_tenant(billings_qs, sort_by='balance_desc'):
                 'periods': set(),
                 'statuses': set(),
                 'billing_ids': [],
+                'bills': [],
                 'bill_count': 0,
                 'earliest_due_date': billing.due_date,
                 'rental_amount': Decimal('0.00'),
@@ -127,6 +128,7 @@ def _group_billings_by_tenant(billings_qs, sort_by='balance_desc'):
             buckets[tid] = bucket
 
         bucket['billing_ids'].append(billing.pk)
+        bucket['bills'].append(billing)
         bucket['bill_count'] += 1
         if billing.stall_id:
             bucket['stalls'].add(billing.stall.stall_number)
@@ -179,6 +181,32 @@ def _group_billings_by_tenant(billings_qs, sort_by='balance_desc'):
             y2, m2 = sorted_periods[-1]
             periods_display = f'{m1:02d}/{y1} – {m2:02d}/{y2}'
 
+        sorted_bills = [
+            {
+                'id': b.pk,
+                'period_label': f'{calendar.month_name[b.billing_month]} {b.billing_year}',
+                'period_code': f'{b.billing_month:02d}/{b.billing_year}',
+                'stall_number': b.stall.stall_number if b.stall_id else '—',
+                'section_name': b.stall.section.name if b.stall_id and b.stall.section_id else '—',
+                'rental_amount': Decimal(b.rental_amount or 0).quantize(two_dp),
+                'penalty_amount': Decimal(b.penalty_amount or 0).quantize(two_dp),
+                'total_due': Decimal(b.total_due or 0).quantize(two_dp),
+                'amount_paid': Decimal(b.amount_paid or 0).quantize(two_dp),
+                'balance': Decimal(b.balance or 0).quantize(two_dp),
+                'due_date': b.due_date,
+                'status': b.status,
+            }
+            for b in sorted(
+                bucket['bills'],
+                key=lambda b: (
+                    b.billing_year,
+                    b.billing_month,
+                    b.stall.stall_number if b.stall_id else '',
+                    b.pk,
+                ),
+            )
+        ]
+
         row = {
             'tenant': bucket['tenant'],
             'stalls_display': ', '.join(sorted(bucket['stalls'])) or '—',
@@ -186,6 +214,7 @@ def _group_billings_by_tenant(billings_qs, sort_by='balance_desc'):
             'periods_display': periods_display,
             'bill_count': bucket['bill_count'],
             'billing_ids': bucket['billing_ids'],
+            'bills': sorted_bills,
             'earliest_due_date': bucket['earliest_due_date'],
             'rental_amount': bucket['rental_amount'].quantize(two_dp),
             'penalty_amount': bucket['penalty_amount'].quantize(two_dp),

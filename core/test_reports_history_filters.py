@@ -216,8 +216,18 @@ class ReportStatusFilterTests(TestCase):
         self.assertEqual(od_rows[0]['amount_paid'], Decimal('200.00'))
         self.assertEqual(od_rows[0]['balance'], Decimal('2950.00'))
         self.assertEqual(od_rows[0]['periods_display'], f'01/{self.year} – 03/{self.year}')
+        self.assertEqual(len(od_rows[0]['bills']), 3)
+        self.assertEqual(
+            [b['period_code'] for b in od_rows[0]['bills']],
+            [f'01/{self.year}', f'02/{self.year}', f'03/{self.year}'],
+        )
         body_od = resp_od.content.decode('utf-8')
         self.assertEqual(body_od.count('Dan Overdue'), 1)
+        self.assertIn('Period Bills Breakdown (3 bills)', body_od)
+        self.assertIn(f'January {self.year}', body_od)
+        self.assertIn(f'February {self.year}', body_od)
+        self.assertIn(f'March {self.year}', body_od)
+        self.assertIn('View Bill', body_od)
         self.assertIn('<tfoot>', body_od)
         self.assertIn('Grand Total (1 tenant • 3 bills):', body_od)
         self.assertIn('2,950.00', body_od)
