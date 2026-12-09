@@ -113,6 +113,16 @@ class ReportSignatoryTests(TestCase):
         self.assertNotIn('verified by', lower, msg=f'Legacy "Verified by" still present in {label}')
         self.assertNotIn('collected by / cashier', lower, msg=f'Legacy cashier signature still present in {label}')
 
+    def _assert_has_receipt_signatory(self, html, label):
+        lower = html.lower()
+        self.assertIn('mae b. colita', lower, msg=f'Missing "Mae B. Colita" in {label}')
+        self.assertIn('municipal treasurer', lower, msg=f'Missing "Municipal Treasurer" in {label}')
+        self.assertEqual(lower.count('mae b. colita'), 1, msg=f'Duplicate signatory in {label}')
+        self.assertNotIn('prepared by:', lower, msg=f'Old "Prepared by:" still present in {label}')
+        self.assertNotIn('noted by:', lower, msg=f'Old "Noted by:" still present in {label}')
+        self.assertNotIn('verified by', lower, msg=f'Legacy "Verified by" still present in {label}')
+        self.assertNotIn('collected by / cashier', lower, msg=f'Legacy cashier signature still present in {label}')
+
     def test_all_or_receipt_views_include_signatory(self):
         from core.views.payments import BATCH_RECEIPT_SESSION_KEY
 
@@ -128,7 +138,7 @@ class ReportSignatoryTests(TestCase):
         for label, url in receipt_urls:
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200, msg=f'{label} returned {resp.status_code}')
-            self._assert_has_signatory(resp.content.decode('utf-8'), label)
+            self._assert_has_receipt_signatory(resp.content.decode('utf-8'), label)
 
     def test_all_report_base_views_include_signatory(self):
         report_urls = [

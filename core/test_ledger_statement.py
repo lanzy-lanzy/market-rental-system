@@ -109,7 +109,7 @@ class LedgerStatementTests(BillingFixtureMixin, TestCase):
         self.pay('60')
         self.assertEqual(billing_arrears_summary(current)['combined_balance'], Decimal('100'))
 
-    @patch('core.ledger_statement.timezone.localdate', return_value=date(2026, 2, 1))
+    @patch('core.ledger_statement.timezone.localdate', return_value=date(2026, 2, 5))
     def test_current_month_is_created_and_arrears_carried_once(self, mock_today):
         from core.ledger_statement import ensure_ledger_current_month
         self.pay('40')
@@ -126,6 +126,46 @@ class LedgerStatementTests(BillingFixtureMixin, TestCase):
         statement = tenant_statement(self.tenant)
         self.assertEqual(statement['carried_balance'], Decimal('0'))
         self.assertEqual(statement['payable_balance'], Decimal('100'))
+
+    def test_unpaid_not_yet_due_month_is_hidden_in_ledger_until_due_or_paid(self):
+        from core.ledger_statement import ensure_ledger_current_month
+        from core.models import Billing
+        self.pay('100')  # January 2026 paid
+        # On Feb 1 (before Feb 5 due date), unpaid February bill should not appear in ledger
+        with patch('core.ledger_statement.timezone.localdate', return_value=date(2026, 2, 1)):
+            ensure_ledger_current_month(self.tenant)
+            statement = tenant_statement(self.tenant)
+            self.assertEqual(len(statement['entries']), 1)
+            self.assertEqual(statement['entries'][0].billing.billing_month, 1)
+            self.assertEqual(statement['running_balance'], Decimal('0'))
+            self.assertEqual(statement['unpaid_bills'], 0)
+            self.assertEqual(statement['account_status'], 'Paid')
+
+            # Once paid (even partially) before due date, it should appear in ledger
+            feb_bill = Billing.objects.get(tenant=self.tenant, billing_month=2, billing_year=2026)
+            with transaction.atomic():
+                record_payment(
+                    tenant=self.tenant, billing=feb_bill, amount=Decimal('50'),
+                    payment_date=date(2026, 2, 1), collected_by=self.collector,
+                )
+            statement = tenant_statement(self.tenant)
+            self.assertEqual(len(statement['entries']), 2)
+            self.assertEqual(statement['running_balance'], Decimal('50'))
+
+        # An unpaid March bill (due Mar 5) is hidden on Mar 4, shown on Mar 5
+        Billing.objects.create(
+            tenant=self.tenant, stall=self.stall, contract=self.contract,
+            billing_month=3, billing_year=2026, rental_amount=Decimal('100'),
+            penalty_amount=Decimal('0'), total_due=Decimal('100'),
+            amount_paid=Decimal('0'), balance=Decimal('100'),
+            due_date=date(2026, 3, 5), status='Unpaid',
+        )
+        with patch('core.ledger_statement.timezone.localdate', return_value=date(2026, 3, 4)):
+            statement = tenant_statement(self.tenant)
+            self.assertEqual([e.billing.billing_month for e in statement['entries']], [2, 1])
+        with patch('core.ledger_statement.timezone.localdate', return_value=date(2026, 3, 5)):
+            statement = tenant_statement(self.tenant)
+            self.assertEqual([e.billing.billing_month for e in statement['entries']], [3, 2, 1])
 
     def test_stored_billing_and_ledger_sync_after_payment_edit_and_void(self):
         from core.helpers import sync_tenant_billing_ledger

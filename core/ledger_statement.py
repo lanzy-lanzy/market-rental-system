@@ -18,22 +18,25 @@ def _unique_remarks(values):
     return '; '.join(seen)
 
 
-def tenant_statement(tenant):
+def tenant_statement(tenant, include_not_yet_due=False):
     """Build a statement from charges and valid receipts, never cached ledger balances.
 
     Charges include the bill's current penalties. Receipts are applied only to
     their own bill; excess cash cannot settle another bill. Stored billing and ledger
     postings are reconciled before building the statement.
+
+    By default, unpaid bills whose due_date has not yet arrived are excluded from
+    the ledger so future/not-yet-due months are not shown as unpaid.
     """
     from core.helpers import sync_tenant_billing_ledger
     sync_tenant_billing_ledger(tenant)
-    bills = list(Billing.objects.filter(tenant=tenant).select_related('stall', 'contract'))
+    all_bills = list(Billing.objects.filter(tenant=tenant).select_related('stall', 'contract'))
     payments = list(Payment.objects.filter(
         billing__tenant=tenant, status__in=['Paid', 'Partial']
     ).order_by('payment_date', 'created_at', 'id'))
-    by_id = {bill.pk: bill for bill in bills}
-    applied = {bill.pk: ZERO for bill in bills}
-    receipts = {bill.pk: [] for bill in bills}
+    by_id = {bill.pk: bill for bill in all_bills}
+    applied = {bill.pk: ZERO for bill in all_bills}
+    receipts = {bill.pk: [] for bill in all_bills}
     excess = ZERO
     for payment in payments:
         bill = by_id[payment.billing_id]
@@ -41,9 +44,16 @@ def tenant_statement(tenant):
         applied[bill.pk] += credit
         excess += max(payment.amount_paid - credit, ZERO)
         receipts[bill.pk].append(payment)
-    total_due = sum((b.total_due for b in bills), ZERO)
-    total_paid = sum(applied.values(), ZERO)
     today = timezone.localdate()
+    if include_not_yet_due:
+        bills = all_bills
+    else:
+        bills = [
+            b for b in all_bills
+            if applied[b.pk] > ZERO or b.due_date <= today
+        ]
+    total_due = sum((b.total_due for b in bills), ZERO)
+    total_paid = sum((applied[b.pk] for b in bills), ZERO)
     for bill in bills:
         bill.balance = max(bill.total_due - applied[bill.pk], ZERO)
     entries = []
@@ -106,7 +116,7 @@ def tenant_statement(tenant):
 
 def billing_arrears_summary(billing):
     """Show prior unpaid months alongside a bill without posting the debt twice."""
-    statement = tenant_statement(billing.tenant)
+    statement = tenant_statement(billing.tenant, include_not_yet_due=True)
     period = (billing.billing_year, billing.billing_month)
     arrears = [entry for entry in statement['entries']
                if entry.billing.stall_id == billing.stall_id
