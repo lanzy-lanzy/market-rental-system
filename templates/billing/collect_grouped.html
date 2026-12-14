@@ -137,7 +137,12 @@
               <td class="whitespace-nowrap text-sm font-medium text-ink num">₱{{ billing.rental_amount|floatformat:2|intcomma }}</td>
               <td class="whitespace-nowrap text-sm font-semibold num {% if billing.penalty_amount > 0 %}text-red-600{% else %}text-ink-muted{% endif %}">₱{{ billing.penalty_amount|floatformat:2|intcomma }}</td>
               <td class="whitespace-nowrap text-sm font-semibold text-ink num">₱{{ billing.total_due|floatformat:2|intcomma }}</td>
-              <td class="whitespace-nowrap text-sm font-semibold brand-text num">₱{{ billing.amount_paid|floatformat:2|intcomma }}</td>
+              <td class="whitespace-nowrap text-right text-sm font-semibold brand-text num">
+                <div>₱{{ billing.amount_paid|floatformat:2|intcomma }}</div>
+                {% if billing.amount_paid > 0 and billing.balance > 0 %}
+                <span class="mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800">Partial</span>
+                {% endif %}
+              </td>
               <td class="whitespace-nowrap text-sm font-extrabold num {% if billing.balance > 0 %}text-red-600{% else %}brand-text{% endif %}">₱{{ billing.balance|floatformat:2|intcomma }}</td>
               <td class="whitespace-nowrap text-xs text-ink-soft tabular-nums">{{ billing.due_date|date:"M d, Y" }}</td>
               <td class="whitespace-nowrap">{% include 'includes/status_badge.html' with status=billing.status %}</td>

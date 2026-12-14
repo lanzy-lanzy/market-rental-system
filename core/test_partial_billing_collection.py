@@ -248,3 +248,28 @@ class PartialBillingAndCollectionTests(BillingFixtureMixin, TestCase):
         self.assertEqual(self.billing.status, 'Paid')
         self.assertEqual(self.billing.balance, Decimal('0.00'))
         self.assertEqual(Payment.objects.filter(billing=self.billing).count(), 3)
+
+    def test_partial_label_shown_in_amount_collected_for_partially_paid_overdue_bill(self):
+        self.billing.due_date = date.today() - timedelta(days=20)
+        self.billing.penalty_amount = Decimal('20.00')
+        self.billing.total_due = Decimal('120.00')
+        self.billing.balance = Decimal('120.00')
+        self.billing.status = 'Overdue'
+        self.billing.save()
+
+        post_resp = self.client.post(reverse('billing_collect', args=[self.billing.pk]), {
+            'amount_paid': '50.00',
+            'payment_method': 'Cash',
+            'payment_date': date.today().isoformat(),
+            'remarks': 'Partial on overdue bill',
+        })
+        self.assertEqual(post_resp.status_code, 302)
+
+        for url in (
+            reverse('billing_list'),
+            reverse('billing_tenant_collect', args=[self.tenant.pk]),
+            reverse('billing_view', args=[self.billing.pk]),
+        ):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, '>Partial</span>')

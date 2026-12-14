@@ -87,7 +87,7 @@
         </span>
       </div>
       <p class="stat-value tabular-nums brand-text">&#8369;{{ billing.amount_paid|floatformat:2|intcomma }}</p>
-      <p class="stat-meta">{{ payments|length }} transaction{{ payments|length|pluralize }}</p>
+      <p class="stat-meta">{% if billing.amount_paid > 0 and billing.balance > 0 %}<span class="inline-block rounded px-1.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 mr-1">Partial</span>{% endif %}{{ payments|length }} transaction{{ payments|length|pluralize }}</p>
     </div>
 
     <div class="stat-card">
@@ -163,7 +163,10 @@
                 <td class="mono font-bold text-ink whitespace-nowrap">{{ payment.official_receipt_no|default:payment.receipt_number }}</td>
                 <td class="whitespace-nowrap">{{ payment.payment_date|date:"M d, Y" }}</td>
                 <td class="whitespace-nowrap">{{ payment.payment_method }}</td>
-                <td class="num font-bold brand-text whitespace-nowrap">&#8369;{{ payment.amount_paid|floatformat:2|intcomma }}</td>
+                <td class="num font-bold brand-text whitespace-nowrap">
+                  &#8369;{{ payment.amount_paid|floatformat:2|intcomma }}
+                  {% if payment.status == 'Partial' %}<span class="ml-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800">Partial</span>{% endif %}
+                </td>
                 <td class="whitespace-nowrap">{{ payment.collected_by.get_full_name|default:payment.collected_by.username }}</td>
                 <td class="text-ink-muted">{{ payment.remarks|default:"—" }}</td>
                 <td class="text-right whitespace-nowrap">

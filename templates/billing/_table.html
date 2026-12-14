@@ -122,7 +122,12 @@
                 {% if billing.balance > 0 and billing.penalty_display.monthly_amount > 0 %}<p class="text-[10px] text-ink-muted">{{ billing.penalty_display.rate }} per overdue month</p>{% endif %}
               </td>
               <td class="whitespace-nowrap text-sm font-semibold text-ink num">₱{{ billing.total_due|floatformat:2|intcomma }}</td>
-              <td class="whitespace-nowrap text-sm font-semibold text-emerald-700 num">₱{{ billing.amount_paid|floatformat:2|intcomma }}</td>
+              <td class="whitespace-nowrap text-right text-sm font-semibold text-emerald-700 num">
+                <div>₱{{ billing.amount_paid|floatformat:2|intcomma }}</div>
+                {% if billing.amount_paid > 0 and billing.balance > 0 %}
+                <span class="mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800">Partial</span>
+                {% endif %}
+              </td>
               <td class="whitespace-nowrap text-sm font-extrabold num {% if billing.balance > 0 %}text-red-600{% else %}text-emerald-700{% endif %}">₱{{ billing.balance|floatformat:2|intcomma }}</td>
               <td class="whitespace-nowrap text-xs text-ink-soft tabular-nums">{{ billing.due_date|date:"M d, Y" }}</td>
               <td class="whitespace-nowrap">{% include 'includes/status_badge.html' with status=billing.status %}</td>
