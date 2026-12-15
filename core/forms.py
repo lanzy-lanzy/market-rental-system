@@ -534,6 +534,11 @@ class BillingForm(forms.ModelForm):
         return instance
 
 
+CASH_ONLY_PAYMENT_CHOICES = [
+    ('Cash', 'Cash on-hand'),
+]
+
+
 class PaymentForm(forms.ModelForm):
     class Meta:
         model = Payment
@@ -569,6 +574,8 @@ class PaymentForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['payment_date'].widget.attrs['max'] = date.today().isoformat()
+        self.fields['payment_method'].choices = CASH_ONLY_PAYMENT_CHOICES
+        self.fields['payment_method'].initial = 'Cash'
 
     def save(self, commit=True):
         instance = super().save(commit=False)
@@ -576,6 +583,12 @@ class PaymentForm(forms.ModelForm):
         if commit:
             instance.save()
         return instance
+
+    def clean_payment_method(self):
+        method = (self.cleaned_data.get('payment_method') or '').strip()
+        if method != 'Cash':
+            raise forms.ValidationError('Only Cash on-hand payments are accepted.')
+        return 'Cash'
 
     def clean_payment_date(self):
         pay_date = self.cleaned_data.get('payment_date')
@@ -876,7 +889,7 @@ class QuickCollectForm(forms.Form):
         help_text='Defaults to outstanding balance. Enter less to record a partial payment.'
     )
     payment_method = forms.ChoiceField(
-        choices=Payment.PAYMENT_METHOD_CHOICES,
+        choices=CASH_ONLY_PAYMENT_CHOICES,
         initial='Cash',
         widget=forms.Select(attrs={'class': TW_SELECT}),
         label='Method'
@@ -902,6 +915,12 @@ class QuickCollectForm(forms.Form):
             # Default amount to outstanding balance
             self.fields['amount_paid'].initial = billing.balance if billing.balance > 0 else billing.total_due
             self.fields['payment_date'].initial = date.today()
+
+    def clean_payment_method(self):
+        method = (self.cleaned_data.get('payment_method') or '').strip()
+        if method != 'Cash':
+            raise forms.ValidationError('Only Cash on-hand payments are accepted.')
+        return 'Cash'
 
     def clean_payment_date(self):
         pay_date = self.cleaned_data.get('payment_date')

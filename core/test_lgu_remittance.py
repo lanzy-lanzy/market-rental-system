@@ -114,7 +114,7 @@ class CollectorRemittanceTests(TestCase):
             payment_date=self.remit_date, payment_method='Cash',
             collected_by=self.collector1, status='Paid',
         )
-        # Collector 1: Partial payment (50% of 800 rent + 200 penalty) via GCash -> Rent 400.00, Penalty 100.00
+        # Collector 1: Partial payment (50% of 800 rent + 200 penalty) in Cash -> Rent 400.00, Penalty 100.00
         self.p2 = Payment.objects.create(
             receipt_number='DMPM-0002',
             official_receipt_no='OR-2026-0002',
@@ -122,8 +122,29 @@ class CollectorRemittanceTests(TestCase):
             billing_month=11, billing_year=2026,
             rental_amount=Decimal('800.00'), penalty_amount=Decimal('200.00'),
             total_amount_due=Decimal('1000.00'), amount_paid=Decimal('500.00'),
-            payment_date=self.remit_date, payment_method='GCash',
+            payment_date=self.remit_date, payment_method='Cash',
             collected_by=self.collector1, status='Partial',
+        )
+        # Collector 1: Digital payments (GCash & Bank Transfer) — MUST be excluded from Cash on-hand remittance
+        self.p_gcash = Payment.objects.create(
+            receipt_number='DMPM-DIG-1',
+            official_receipt_no='OR-2026-DIG1',
+            tenant=self.tenant1, stall=self.stall1, billing=self.billing1,
+            billing_month=11, billing_year=2026,
+            rental_amount=Decimal('500.00'), penalty_amount=Decimal('0.00'),
+            total_amount_due=Decimal('500.00'), amount_paid=Decimal('500.00'),
+            payment_date=self.remit_date, payment_method='GCash',
+            collected_by=self.collector1, status='Paid',
+        )
+        self.p_bank = Payment.objects.create(
+            receipt_number='DMPM-DIG-2',
+            official_receipt_no='OR-2026-DIG2',
+            tenant=self.tenant2, stall=self.stall2, billing=self.billing2,
+            billing_month=11, billing_year=2026,
+            rental_amount=Decimal('750.00'), penalty_amount=Decimal('0.00'),
+            total_amount_due=Decimal('750.00'), amount_paid=Decimal('750.00'),
+            payment_date=self.remit_date, payment_method='Bank Transfer',
+            collected_by=self.collector1, status='Paid',
         )
         # Collector 2: Full payment without penalty (Cash) -> Rent 800.00, Penalty 0.00
         self.p3 = Payment.objects.create(
@@ -159,11 +180,12 @@ class CollectorRemittanceTests(TestCase):
             collected_by=self.collector1, status='Paid',
         )
 
-    def test_admin_sees_all_collectors_and_accurate_totals(self):
+    def test_admin_sees_only_cash_on_hand_and_excludes_digital_payments(self):
         self.client.force_login(self.admin)
         resp = self.client.get(reverse('report_remittance'), {'date': self.remit_date.isoformat()})
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.context['collector_locked'])
+        # Only Cash payments (p1, p2, p3); GCash & Bank Transfer are excluded!
         self.assertEqual(resp.context['transaction_count'], 3)
         self.assertEqual(resp.context['or_series_start'], 'OR-2026-0001')
         self.assertEqual(resp.context['or_series_end'], 'OR-2026-0003')
@@ -175,11 +197,12 @@ class CollectorRemittanceTests(TestCase):
             resp.context['total_rent'] + resp.context['total_penalty'],
             resp.context['grand_total'],
         )
-        methods = {m['key']: m for m in resp.context['payment_method_breakdown']}
-        self.assertEqual(methods['Cash']['count'], 2)
-        self.assertEqual(methods['Cash']['amount_total'], Decimal('1900.00'))
-        self.assertEqual(methods['GCash']['count'], 1)
-        self.assertEqual(methods['GCash']['amount_total'], Decimal('500.00'))
+        body = resp.content.decode('utf-8')
+        self.assertIn('Cash on-hand', body)
+        self.assertNotIn('Bank Transfer', body)
+        self.assertNotIn('GCash', body)
+        self.assertNotIn('OR-2026-DIG1', body)
+        self.assertNotIn('OR-2026-DIG2', body)
 
     def test_treasurer_can_filter_by_specific_collector(self):
         self.client.force_login(self.treasurer)
@@ -210,7 +233,7 @@ class CollectorRemittanceTests(TestCase):
         self.assertIn('OR-2026-0001', body)
         self.assertNotIn('OR-2026-0003', body)
 
-    def test_print_remittance_slip_renders_branding_or_series_and_signatures(self):
+    def test_print_remittance_slip_renders_cash_on_hand_and_no_digital_modes(self):
         self.client.force_login(self.collector1)
         resp = self.client.get(
             reverse('report_remittance_print'),
@@ -221,12 +244,76 @@ class CollectorRemittanceTests(TestCase):
         self.assertIn('Dumingag Public Market', body)
         self.assertIn('Abstract of Collection', body)
         self.assertIn('AF 51', body)
+        self.assertIn('Cash on-hand', body)
+        self.assertNotIn('Bank Transfer', body)
+        self.assertNotIn('GCash', body)
+        self.assertNotIn('OR-2026-DIG1', body)
+        self.assertNotIn('OR-2026-DIG2', body)
         self.assertIn('OR-2026-0001', body)
         self.assertIn('OR-2026-0002', body)
         self.assertIn('Prepared by:', body)
         self.assertIn('MAE B. COLITA', body)
         self.assertIn('Noted by:', body)
         self.assertIn('1,600.00', body)
+
+    def test_forms_and_collection_workspace_only_accept_cash_on_hand(self):
+        from core.forms import PaymentForm, QuickCollectForm
+
+        # QuickCollectForm choices & validation
+        qf = QuickCollectForm(billing=self.billing2)
+        self.assertEqual(list(qf.fields['payment_method'].choices), [('Cash', 'Cash on-hand')])
+        qf_bad = QuickCollectForm(
+            data={
+                'amount_paid': '100.00',
+                'payment_method': 'Bank Transfer',
+                'payment_date': date.today().isoformat(),
+            },
+            billing=self.billing2,
+        )
+        self.assertFalse(qf_bad.is_valid())
+        self.assertIn('payment_method', qf_bad.errors)
+
+        # PaymentForm choices & validation
+        pf = PaymentForm()
+        self.assertEqual(list(pf.fields['payment_method'].choices), [('Cash', 'Cash on-hand')])
+        pf_bad = PaymentForm(data={
+            'tenant': self.tenant2.pk,
+            'stall': self.stall2.pk,
+            'billing': self.billing2.pk,
+            'billing_month': 11,
+            'billing_year': 2026,
+            'rental_amount': '800.00',
+            'penalty_amount': '200.00',
+            'total_amount_due': '1000.00',
+            'amount_paid': '100.00',
+            'payment_date': date.today().isoformat(),
+            'payment_method': 'GCash',
+            'collected_by': self.collector1.pk,
+            'status': 'Partial',
+        })
+        self.assertFalse(pf_bad.is_valid())
+        self.assertIn('payment_method', pf_bad.errors)
+
+        # Collection workspace GET renders only Cash on-hand
+        self.client.force_login(self.collector1)
+        url = reverse('billing_tenant_collect', args=[self.tenant2.pk])
+        resp_get = self.client.get(url)
+        self.assertEqual(resp_get.status_code, 200)
+        html = resp_get.content.decode('utf-8')
+        self.assertIn('Cash on-hand', html)
+        self.assertNotIn('Bank Transfer', html)
+        self.assertNotIn('GCash', html)
+
+        # Collection workspace POST rejects Bank Transfer / GCash
+        before_count = Payment.objects.count()
+        resp_post = self.client.post(url, {
+            'collection_mode': 'selected',
+            'billing_ids': [str(self.billing2.pk)],
+            'payment_method': 'Bank Transfer',
+            'payment_date': date.today().isoformat(),
+        })
+        self.assertEqual(resp_post.status_code, 302)
+        self.assertEqual(Payment.objects.count(), before_count)
 
     def test_tenant_cannot_access_remittance_views(self):
         self.client.force_login(self.tenant_user)

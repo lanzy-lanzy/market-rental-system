@@ -4,7 +4,7 @@
 {% block report_title %}Daily Collector Remittance (AF 51){% endblock %}
 {% block report_heading %}Daily Collector Remittance / Abstract of Collection{% endblock %}
 {% block report_title_display %}Abstract of Collection &amp; Remittance (AF 51){% endblock %}
-{% block report_subtitle %}{{ remittance_date|date:"F d, Y" }} • {% if selected_collector %}Collector: {{ selected_collector.get_full_name|default:selected_collector.username }}{% else %}All Collectors{% endif %}{% endblock %}
+{% block report_subtitle %}{{ remittance_date|date:"F d, Y" }} • {% if selected_collector %}Collector: {{ selected_collector.get_full_name|default:selected_collector.username }}{% else %}All Collectors{% endif %} • Mode: Cash on-hand{% endblock %}
 
 {% block report_actions %}
 <div class="no-print filter-bar">
@@ -70,55 +70,14 @@
   </div>
 </div>
 
-<!-- ══ Payment Method Breakdown ══ -->
+<!-- ══ Cash On-Hand Summary Banner ══ -->
 <div class="panel overflow-hidden">
   <div class="panel-header">
     <div>
-      <h3 class="panel-title">Payment Method Breakdown</h3>
-      <p class="panel-subtitle">Summary by mode of collection for treasury turn-over</p>
+      <h3 class="panel-title">Remittance Mode: Cash on-hand</h3>
+      <p class="panel-subtitle">Only Cash on-hand collections are accepted for daily treasury turn-over</p>
     </div>
-    <span class="badge badge-gold"><span class="badge-dot"></span>{{ payment_method_breakdown|length }} method{{ payment_method_breakdown|length|pluralize }}</span>
-  </div>
-  <div class="table-wrap rounded-none border-0 bg-transparent shadow-none backdrop-blur-none">
-    <div class="overflow-x-auto">
-      <table class="table min-w-[640px]">
-        <thead>
-          <tr>
-            <th>Payment Method</th>
-            <th class="num">Receipts</th>
-            <th class="num">Rent Collected</th>
-            <th class="num">Penalty / Surcharge</th>
-            <th class="num">Subtotal</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for m in payment_method_breakdown %}
-          <tr>
-            <td class="font-semibold text-ink">{{ m.label }}</td>
-            <td class="num">{{ m.count }}</td>
-            <td class="num">&#8369;{{ m.rent_total|floatformat:2|intcomma }}</td>
-            <td class="num text-[var(--accent-text)]">&#8369;{{ m.penalty_total|floatformat:2|intcomma }}</td>
-            <td class="num font-bold brand-text">&#8369;{{ m.amount_total|floatformat:2|intcomma }}</td>
-          </tr>
-          {% empty %}
-          <tr>
-            <td colspan="5" class="px-4 py-6 text-center text-sm text-ink-muted">No collections recorded for this date.</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-        {% if payment_method_breakdown %}
-        <tfoot>
-          <tr>
-            <td class="text-right font-bold">Total:</td>
-            <td class="num font-bold">{{ transaction_count }}</td>
-            <td class="num font-bold">&#8369;{{ total_rent|floatformat:2|intcomma }}</td>
-            <td class="num font-bold text-[var(--accent-text)]">&#8369;{{ total_penalty|floatformat:2|intcomma }}</td>
-            <td class="num font-bold brand-text">&#8369;{{ grand_total|floatformat:2|intcomma }}</td>
-          </tr>
-        </tfoot>
-        {% endif %}
-      </table>
-    </div>
+    <span class="badge badge-gold"><span class="badge-dot"></span>Cash on-hand • {{ transaction_count }} receipt{{ transaction_count|pluralize }}</span>
   </div>
 </div>
 
@@ -127,7 +86,7 @@
   <div class="panel-header">
     <div>
       <h3 class="panel-title">Itemized Abstract of Collection</h3>
-      <p class="panel-subtitle">Chronological OR listing for {{ remittance_date|date:"F d, Y" }}</p>
+      <p class="panel-subtitle">Chronological Cash on-hand OR listing for {{ remittance_date|date:"F d, Y" }}</p>
     </div>
     <span class="badge badge-gold"><span class="badge-dot"></span>OR Series: {{ or_series_display }}</span>
   </div>
@@ -141,7 +100,7 @@
             <th>Tenant</th>
             <th>Stall</th>
             <th>Period</th>
-            <th>Method</th>
+            <th>Mode of Payment</th>
             <th class="num">Rent</th>
             <th class="num">Penalty</th>
             <th class="num">Amount Paid</th>
@@ -156,7 +115,7 @@
             <td class="font-semibold text-ink">{{ row.payment.tenant.full_name }}</td>
             <td class="mono">{{ row.payment.stall.stall_number }}</td>
             <td class="whitespace-nowrap">{{ row.period_label }}</td>
-            <td>{{ row.payment.get_payment_method_display }}</td>
+            <td><span class="badge badge-gold"><span class="badge-dot"></span>{{ row.method_label }}</span></td>
             <td class="num">&#8369;{{ row.rent_portion|floatformat:2|intcomma }}</td>
             <td class="num text-[var(--accent-text)]">&#8369;{{ row.penalty_portion|floatformat:2|intcomma }}</td>
             <td class="num font-bold brand-text">&#8369;{{ row.amount_paid|floatformat:2|intcomma }}</td>

@@ -29,6 +29,7 @@
       <p class="text-xs text-gray-600">
         Collection Date: <strong>{{ remittance_date|date:"F d, Y" }}</strong>
         &bull; Collector: <strong>{% if selected_collector %}{{ selected_collector.get_full_name|default:selected_collector.username }}{% else %}All Collectors{% endif %}</strong>
+        &bull; Mode of Payment: <strong>Cash on-hand</strong>
         &bull; Printed: {{ now|date:"F d, Y h:i A" }}
       </p>
     </div>
@@ -58,38 +59,9 @@
       </div>
     </div>
 
-    <!-- Payment Method Breakdown -->
-    {% if payment_method_breakdown %}
-    <div class="mt-4">
-      <h3 class="mb-1.5 text-xs font-bold uppercase tracking-wider text-gray-700">Payment Method Breakdown</h3>
-      <table class="w-full border-collapse text-xs">
-        <thead>
-          <tr>
-            <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-left font-bold uppercase text-gray-700">Payment Method</th>
-            <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-right font-bold uppercase text-gray-700">Receipts</th>
-            <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-right font-bold uppercase text-gray-700">Rent</th>
-            <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-right font-bold uppercase text-gray-700">Penalty</th>
-            <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-right font-bold uppercase text-gray-700">Subtotal</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for m in payment_method_breakdown %}
-          <tr>
-            <td class="border border-gray-300 px-2 py-1 font-semibold text-gray-900">{{ m.label }}</td>
-            <td class="border border-gray-300 px-2 py-1 text-right tabular-nums">{{ m.count }}</td>
-            <td class="border border-gray-300 px-2 py-1 text-right tabular-nums">&#8369;{{ m.rent_total|floatformat:2|intcomma }}</td>
-            <td class="border border-gray-300 px-2 py-1 text-right tabular-nums">&#8369;{{ m.penalty_total|floatformat:2|intcomma }}</td>
-            <td class="border border-gray-300 px-2 py-1 text-right font-bold tabular-nums text-emerald-900">&#8369;{{ m.amount_total|floatformat:2|intcomma }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% endif %}
-
     <!-- Itemized Transactions -->
     <div class="mt-4">
-      <h3 class="mb-1.5 text-xs font-bold uppercase tracking-wider text-gray-700">Itemized Collections</h3>
+      <h3 class="mb-1.5 text-xs font-bold uppercase tracking-wider text-gray-700">Itemized Collections (Cash on-hand)</h3>
       <table class="w-full border-collapse text-xs">
         <thead>
           <tr>
@@ -98,7 +70,7 @@
             <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-left font-bold uppercase text-gray-700">Tenant</th>
             <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-left font-bold uppercase text-gray-700">Stall</th>
             <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-left font-bold uppercase text-gray-700">Period</th>
-            <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-left font-bold uppercase text-gray-700">Method</th>
+            <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-left font-bold uppercase text-gray-700">Mode</th>
             <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-right font-bold uppercase text-gray-700">Rent</th>
             <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-right font-bold uppercase text-gray-700">Penalty</th>
             <th class="border border-gray-400 bg-gray-100 px-2 py-1.5 text-right font-bold uppercase text-gray-700">Amount Paid</th>
@@ -113,7 +85,7 @@
             <td class="border border-gray-300 px-2 py-1 font-semibold text-gray-900">{{ row.payment.tenant.full_name }}</td>
             <td class="mono border border-gray-300 px-2 py-1">{{ row.payment.stall.stall_number }}</td>
             <td class="border border-gray-300 px-2 py-1 whitespace-nowrap">{{ row.period_label }}</td>
-            <td class="border border-gray-300 px-2 py-1">{{ row.payment.get_payment_method_display }}</td>
+            <td class="border border-gray-300 px-2 py-1">{{ row.method_label }}</td>
             <td class="border border-gray-300 px-2 py-1 text-right tabular-nums">&#8369;{{ row.rent_portion|floatformat:2|intcomma }}</td>
             <td class="border border-gray-300 px-2 py-1 text-right tabular-nums">&#8369;{{ row.penalty_portion|floatformat:2|intcomma }}</td>
             <td class="border border-gray-300 px-2 py-1 text-right font-bold tabular-nums text-emerald-900">&#8369;{{ row.amount_paid|floatformat:2|intcomma }}</td>

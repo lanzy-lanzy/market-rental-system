@@ -1296,6 +1296,7 @@ def _build_remittance_context(request):
         Payment.objects.filter(
             status__in=['Paid', 'Partial'],
             payment_date=remittance_date,
+            payment_method='Cash',
         )
         .select_related('tenant', 'stall', 'stall__section', 'billing', 'collected_by')
         .order_by('created_at', 'id')
@@ -1318,8 +1319,6 @@ def _build_remittance_context(request):
     total_rent = Decimal('0.00')
     total_penalty = Decimal('0.00')
     grand_total = Decimal('0.00')
-    method_totals = {}
-    method_order = [choice[0] for choice in Payment.PAYMENT_METHOD_CHOICES]
 
     for payment in payments:
         or_number = (payment.official_receipt_no or '').strip() or payment.receipt_number
@@ -1330,41 +1329,17 @@ def _build_remittance_context(request):
         total_penalty += penalty_portion
         grand_total += amount_paid
 
-        method_key = payment.payment_method or 'Cash'
-        method_label = payment.get_payment_method_display() if hasattr(payment, 'get_payment_method_display') else method_key
-        if method_key not in method_totals:
-            method_totals[method_key] = {
-                'key': method_key,
-                'label': method_label,
-                'count': 0,
-                'rent_total': Decimal('0.00'),
-                'penalty_total': Decimal('0.00'),
-                'amount_total': Decimal('0.00'),
-            }
-        method_totals[method_key]['count'] += 1
-        method_totals[method_key]['rent_total'] += rent_portion
-        method_totals[method_key]['penalty_total'] += penalty_portion
-        method_totals[method_key]['amount_total'] += amount_paid
-
         period_label = f'{calendar.month_abbr[payment.billing_month]} {payment.billing_year}' if 1 <= (payment.billing_month or 0) <= 12 else f'{payment.billing_month}/{payment.billing_year}'
 
         rows.append({
             'payment': payment,
             'or_number': or_number,
             'period_label': period_label,
+            'method_label': 'Cash on-hand',
             'rent_portion': rent_portion,
             'penalty_portion': penalty_portion,
             'amount_paid': amount_paid,
         })
-
-    # Order payment method breakdown predictably
-    ordered_methods = []
-    for key in method_order:
-        if key in method_totals:
-            ordered_methods.append(method_totals[key])
-    for key, item in method_totals.items():
-        if key not in method_order:
-            ordered_methods.append(item)
 
     or_series_start = rows[0]['or_number'] if rows else None
     or_series_end = rows[-1]['or_number'] if rows else None
@@ -1390,7 +1365,7 @@ def _build_remittance_context(request):
         'total_rent': total_rent,
         'total_penalty': total_penalty,
         'grand_total': grand_total,
-        'payment_method_breakdown': ordered_methods,
+        'payment_mode_label': 'Cash on-hand',
         'now': timezone.localtime(timezone.now()),
         'report_type': 'Daily Collector Remittance / Abstract of Collection (AF 51)',
     }

@@ -589,9 +589,10 @@ def billing_tenant_collect(request, tenant_pk):
             messages.error(request, 'Payment date cannot be in the future (advance payment dates are not allowed).')
             return redirect('billing_tenant_collect', tenant_pk=tenant.pk)
 
-        payment_method = request.POST.get('payment_method') or 'Cash'
-        if payment_method not in dict(Payment.PAYMENT_METHOD_CHOICES):
-            payment_method = 'Cash'
+        payment_method = (request.POST.get('payment_method') or 'Cash').strip()
+        if payment_method != 'Cash':
+            messages.error(request, 'Only Cash on-hand payments are accepted.')
+            return redirect('billing_tenant_collect', tenant_pk=tenant.pk)
         remarks = (request.POST.get('remarks') or '').strip()
 
         shared_or = generate_receipt_number()
@@ -737,7 +738,7 @@ def billing_tenant_collect(request, tenant_pk):
         'total_paid': total_paid,
         'total_outstanding': total_outstanding,
         'today': today,
-        'payment_methods': Payment.PAYMENT_METHOD_CHOICES,
+        'payment_methods': [('Cash', 'Cash on-hand')],
     }
     return render(request, 'billing/collect_grouped.html', context)
 

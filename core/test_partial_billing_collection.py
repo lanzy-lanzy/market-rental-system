@@ -60,7 +60,7 @@ class PartialBillingAndCollectionTests(BillingFixtureMixin, TestCase):
         # Partial payment 2: 25.00
         resp2 = self.client.post(collect_url, {
             'amount_paid': '25.00',
-            'payment_method': 'GCash',
+            'payment_method': 'Cash',
             'payment_date': today_str,
             'remarks': 'Second installment',
         })
@@ -168,7 +168,7 @@ class PartialBillingAndCollectionTests(BillingFixtureMixin, TestCase):
         # HTMX POST partial #2: 30.00 -> still Partial (balance 50.00)
         post2 = self.client.post(modal_url, {
             'amount_paid': '30.00',
-            'payment_method': 'GCash',
+            'payment_method': 'Cash',
             'payment_date': today_str,
             'remarks': 'Modal partial 2',
         }, headers={'hx-request': 'true'})
